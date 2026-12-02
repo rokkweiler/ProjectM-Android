@@ -173,6 +173,26 @@
             android:layout_marginBottom="6dp"
             android:background="@drawable/divider" />
 
+        <com.example.projectm.visualizer.OptionRow
+            android:id="@+id/row_favourite"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <com.example.projectm.visualizer.OptionRow
+            android:id="@+id/row_favourites_only"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <com.example.projectm.visualizer.OptionRow
+            android:id="@+id/row_manage_favourites"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+        <com.example.projectm.visualizer.OptionRow
+            android:id="@+id/row_block_preset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
         <!-- Settings; the first row only while a downloaded update is ready to install -->
         <com.example.projectm.visualizer.OptionRow
             android:id="@+id/row_install_update"

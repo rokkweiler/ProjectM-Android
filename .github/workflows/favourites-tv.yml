@@ -1,0 +1,52 @@
+name: Favourites TV APK
+on:
+  push:
+    branches: [tv-favourites]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+          filter: blob:none
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare Android SDK
+        run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1" "ndk;27.3.13750724" "platforms;android-34" > /dev/null
+      - name: JVM unit tests
+        run: ./gradlew :app:testReleaseUnitTest :core:testReleaseUnitTest --no-daemon
+      - name: Build installable TV APK
+        run: ./gradlew :app:assembleRelease -PprojectmCoreRenderingPolicy=native --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectM-TV-Favourites
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/tv-favourites'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ProjectM-TV-Favourites
+      - name: Publish test APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: favourites-test-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          mv app-release.apk ProjectM-TV-Favourites.apk
+          gh release create "$TAG" ProjectM-TV-Favourites.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "ProjectM TV Favourites test build" --notes "Experimental fork; upstream unaffected. Debug-key signed on this runner; future builds may require reinstalling."

@@ -177,6 +177,12 @@ public class MainActivity extends Activity {
     private Menu menu = Menu.NONE;
     private int lastPresetChange = -1;
     private String currentPreset = "";
+    private String currentPresetId = "";
+    private static final String PREF_FAVOURITES = "favourite_presets";
+    private static final String PREF_FAVOURITES_ONLY = "favourites_only";
+    private FavouritePresets favourites;
+    private boolean favouritesOnly;
+    private OptionRow favouriteRow, favouriteModeRow, manageFavouritesRow;
 
     private final Runnable hideMenu = () -> showMenu(Menu.NONE);
     private final Runnable audioMeterRefresh = new Runnable() {
@@ -224,6 +230,10 @@ public class MainActivity extends Activity {
         getWindow().setBackgroundDrawable(null);  // the GL surface covers the screen
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        favourites = new FavouritePresets(prefs.getStringSet(PREF_FAVOURITES, Collections.emptySet()));
+        favouritesOnly = prefs.getBoolean(PREF_FAVOURITES_ONLY, false) && favourites.size() > 0;
+        // This fork is installed separately and must not download upstream APK updates.
+        prefs.edit().putBoolean("auto_update", false).apply();
         if (BuildConfig.TOUCHSCREEN) phoneAudio = new PhoneAudioInput(this, prefs);
         lastPlayerSession = prefs.getInt(PREF_LAST_PLAYER_SESSION, 0);
         profile = DeviceProfile.detect(this);
@@ -467,6 +477,16 @@ public class MainActivity extends Activity {
         findViewById(R.id.random_preset_button).setOnClickListener(v -> ProjectMJNI.randomPreset(true));
         findViewById(R.id.next_preset_button).setOnClickListener(v -> ProjectMJNI.nextPreset(true));
 
+        favouriteRow = findViewById(R.id.row_favourite);
+        favouriteRow.setupAction("Favourite", "☆ Add", this::toggleFavourite);
+        favouriteModeRow = findViewById(R.id.row_favourites_only);
+        favouriteModeRow.setupAction("Favourites only", "Off", () -> setFavouritesOnly(!favouritesOnly));
+        manageFavouritesRow = findViewById(R.id.row_manage_favourites);
+        manageFavouritesRow.setupAction("Manage favourites", "0 ›", this::manageFavourites);
+        OptionRow blockRow = findViewById(R.id.row_block_preset);
+        blockRow.setupAction("Block preset", "Skip ›", this::blockPreset);
+        refreshFavouriteRows();
+
         installRow = findViewById(R.id.row_install_update);
         installRow.setupAction("Update ready", "", () -> {
             if (!updater.install(this)) {
@@ -488,7 +508,10 @@ public class MainActivity extends Activity {
                 });
 
         musicCategoryRow = findViewById(R.id.row_music_category);
-        musicCategoryRow.setupAction("Preset mood", "›", () -> showMenu(Menu.MOOD));
+        musicCategoryRow.setupAction("Preset mood", "›", () -> {
+            if (favouritesOnly) setFavouritesOnly(false);
+            showMenu(Menu.MOOD);
+        });
         refreshMusicCategory();
 
         // Mood panel
@@ -626,7 +649,7 @@ public class MainActivity extends Activity {
                 });
 
         OptionRow autoUpdate = findViewById(R.id.row_auto_update);
-        if (updater.isViaFDroid()) {
+        if (true) { // upstream auto-update is disabled in this separate fork
             autoUpdate.setupAction("Auto-update", "Via F-Droid", () -> Toast.makeText(this,
                     "Installed from F-Droid, which keeps the app up to date", Toast.LENGTH_LONG).show());
         } else {
@@ -872,6 +895,16 @@ public class MainActivity extends Activity {
      */
     private void refreshMusicCategory() {
         if (musicCategoryRow == null || customPackCommitting || mood == null) return;
+        if (favouritesOnly) {
+            if (!ProjectMJNI.isMusicCategoryPending() && ProjectMJNI.getPresetCount() > 0
+                    && !"facets".equals(ProjectMJNI.getMusicCategory())) {
+                Toast.makeText(this, "No playable favourites; restoring preset mood", Toast.LENGTH_SHORT).show();
+                setFavouritesOnly(false);
+            } else {
+                musicCategoryRow.setActionValue("Favourites  ›");
+                return;
+            }
+        }
         String applied = MusicCategories.appliedSelection(requestedMusicCategory,
                 ProjectMJNI.getMusicCategory(), ProjectMJNI.isMusicCategoryPending());
         if (!ProjectMJNI.isMusicCategoryPending() && !applied.equals(requestedMusicCategory)) {
@@ -919,10 +952,16 @@ public class MainActivity extends Activity {
             @Override public String get(String key, String fallback) { return prefs.getString(key, fallback); }
             @Override public void put(String key, String value) { prefs.edit().putString(key, value).apply(); }
         }, new MoodFacetsController.Engine() {
-            @Override public void setPresetPool(String[] names) { ProjectMJNI.setPresetPool(names); }
+            @Override public void setPresetPool(String[] names) {
+                if (!favouritesOnly) ProjectMJNI.setPresetPool(names);
+            }
             @Override public void setMusicCategory(String id) {
-                requestedMusicCategory = id;
-                ProjectMJNI.setMusicCategory(id);
+                if (favouritesOnly) {
+                    applyFavouritePool();
+                } else {
+                    requestedMusicCategory = id;
+                    ProjectMJNI.setMusicCategory(id);
+                }
             }
             @Override public int count(String category) { return ProjectMJNI.getCategoryPresetCount(category); }
             @Override public boolean customPending() { return ProjectMJNI.isCustomPresetPackPending(); }
@@ -1187,6 +1226,89 @@ public class MainActivity extends Activity {
         }, "CrashReportRead").start();
     }
 
+    private void refreshFavouriteRows() {
+        if (favouriteRow == null) return;
+        boolean supported = FavouritePresets.supported(currentPresetId);
+        favouriteRow.setActionValue(!supported ? "Unavailable" :
+                favourites.contains(currentPresetId) ? "★ Remove" : "☆ Add");
+        favouriteModeRow.setActionValue(favouritesOnly ? "On" : "Off");
+        manageFavouritesRow.setActionValue(favourites.size() + " ›");
+    }
+
+    private void saveFavourites() {
+        prefs.edit().putStringSet(PREF_FAVOURITES, favourites.copy())
+                .putBoolean(PREF_FAVOURITES_ONLY, favouritesOnly).apply();
+    }
+
+    private void applyFavouritePool() {
+        ProjectMJNI.setPresetPool(favourites.names());
+        requestedMusicCategory = "facets";
+        ProjectMJNI.setMusicCategory("facets");
+    }
+
+    private void setFavouritesOnly(boolean enabled) {
+        if (enabled && favourites.size() == 0) {
+            Toast.makeText(this, "Add a favourite first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        favouritesOnly = enabled;
+        saveFavourites();
+        displayedMusicCategory = "";
+        if (enabled) applyFavouritePool();
+        else mood.apply();
+        refreshFavouriteRows();
+    }
+
+    private void toggleFavourite() {
+        // Use the full identity displayed in the menu, not a truncated title or a new preset.
+        if (!FavouritePresets.supported(currentPresetId)) {
+            Toast.makeText(this, "Only presets in the main collection can be favourited", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        favourites.toggle(currentPresetId);
+        afterFavouritesChanged();
+    }
+
+    private void afterFavouritesChanged() {
+        if (favouritesOnly && favourites.size() == 0) setFavouritesOnly(false);
+        else {
+            saveFavourites();
+            if (favouritesOnly) applyFavouritePool();
+            refreshFavouriteRows();
+        }
+    }
+
+    private void manageFavourites() {
+        String[] names = favourites.names();
+        if (names.length == 0) {
+            Toast.makeText(this, "No favourites yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        java.util.Arrays.sort(names, String.CASE_INSENSITIVE_ORDER);
+        String[] labels = new String[names.length];
+        for (int i = 0; i < names.length; i++) labels[i] = displayName(names[i]);
+        new AlertDialog.Builder(this).setTitle("Remove a favourite")
+                .setItems(labels, (dialog, which) -> {
+                    favourites.remove(names[which]);
+                    afterFavouritesChanged();
+                }).setNegativeButton("Close", null).show();
+    }
+
+    private void blockPreset() {
+        String shown = currentPresetId;
+        if (shown.isEmpty()) return;
+        // The engine's persisted skip list already excludes presets from every rotation.
+        // Don't block a different preset if it switched since the menu last refreshed.
+        if (!shown.equals(ProjectMJNI.getCurrentPresetName())) {
+            Toast.makeText(this, "Preset changed; try again", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        favourites.remove(shown);
+        afterFavouritesChanged();
+        ProjectMJNI.skipCurrentPreset();
+        Toast.makeText(this, "Preset blocked · reset in Advanced › Skipped presets", Toast.LENGTH_SHORT).show();
+    }
+
     private void refreshStatus() {
         CustomPresetPack.retryPendingCleanups(directory -> ProjectMJNI.isCustomPresetPackInUse(directory.getAbsolutePath())
                 || ProjectMJNI.isOfficialPresetPackInUse(directory.getAbsolutePath()));
@@ -1194,7 +1316,10 @@ public class MainActivity extends Activity {
         int change = ProjectMJNI.getPresetChangeCounter();
         if (change != lastPresetChange) {
             lastPresetChange = change;
-            currentPreset = displayName(ProjectMJNI.getCurrentPresetName());
+            String name = ProjectMJNI.getCurrentPresetName();
+            currentPresetId = name == null ? "" : name;
+            currentPreset = displayName(currentPresetId);
+            refreshFavouriteRows();
             if (!currentPreset.isEmpty()) {
                 setText(presetName, currentPreset);
                 presetName.setSelected(true);  // start marquee for long names
