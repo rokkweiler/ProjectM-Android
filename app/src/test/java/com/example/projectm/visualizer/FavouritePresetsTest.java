@@ -23,6 +23,15 @@ public class FavouritePresetsTest {
         f.remove("a.milk");
         assertFalse(f.contains("a.milk"));
     }
+    @Test public void shortcutAddsWithoutTogglingOrDuplicating() {
+        FavouritePresets f = new FavouritePresets(Collections.emptySet());
+        assertTrue(f.add("current.milk"));
+        assertFalse(f.add("current.milk"));
+        assertFalse(f.add("custom/one.milk"));
+        assertFalse(f.add(null));
+        assertEquals(1, f.size());
+        assertTrue(new FavouritePresets(f.copy()).contains("current.milk"));
+    }
     @Test public void excludesUnsupportedCustomAndBlank() {
         FavouritePresets f = new FavouritePresets(new HashSet<>(Arrays.asList("", null, "custom/one.milk", "one.milk")));
         f.toggle("custom/two.milk");

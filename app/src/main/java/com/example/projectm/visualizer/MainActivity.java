@@ -183,6 +183,20 @@ public class MainActivity extends Activity {
     private FavouritePresets favourites;
     private boolean favouritesOnly;
     private OptionRow favouriteRow, favouriteModeRow, manageFavouritesRow;
+    private View favouriteStar;
+    private int favouriteKey = KeyEvent.KEYCODE_UNKNOWN;
+    private boolean favouriteKeyHeld;
+    private String favouriteKeyPreset;
+    private final Runnable favouriteHold = () -> {
+        if (favouriteKey == KeyEvent.KEYCODE_UNKNOWN || favouriteKeyHeld || menu != Menu.NONE) return;
+        favouriteKeyHeld = true;
+        saveShortcutFavourite(favouriteKeyPreset);
+    };
+    private final Runnable fadeFavouriteStar = () -> {
+        if (favouriteStar == null) return;
+        favouriteStar.animate().alpha(0f).setDuration(350)
+                .withEndAction(() -> favouriteStar.setVisibility(View.GONE)).start();
+    };
 
     private final Runnable hideMenu = () -> showMenu(Menu.NONE);
     private final Runnable audioMeterRefresh = new Runnable() {
@@ -227,6 +241,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_FULLSCREEN);
         setContentView(R.layout.activity_main);
+        favouriteStar = findViewById(R.id.favourite_star);
         getWindow().setBackgroundDrawable(null);  // the GL surface covers the screen
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
@@ -1267,6 +1282,40 @@ public class MainActivity extends Activity {
         refreshFavouriteRows();
     }
 
+    private void saveShortcutFavourite(String name) {
+        if (!FavouritePresets.supported(name)) {
+            Toast.makeText(this, "Only presets in the main collection can be favourited", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (favourites.add(name)) afterFavouritesChanged();
+        // An already saved favourite remains saved; show the same confirmation.
+        handler.removeCallbacks(fadeFavouriteStar);
+        favouriteStar.animate().cancel();
+        favouriteStar.setAlpha(0f);
+        favouriteStar.setScaleX(0.45f);
+        favouriteStar.setScaleY(0.45f);
+        favouriteStar.setVisibility(View.VISIBLE);
+        favouriteStar.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(240)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        handler.postDelayed(fadeFavouriteStar, 2200);
+    }
+
+    private void clearFavouriteKey() {
+        handler.removeCallbacks(favouriteHold);
+        favouriteKey = KeyEvent.KEYCODE_UNKNOWN;
+        favouriteKeyHeld = false;
+        favouriteKeyPreset = null;
+    }
+
+    private void clearFavouriteShortcut() {
+        clearFavouriteKey();
+        handler.removeCallbacks(fadeFavouriteStar);
+        if (favouriteStar != null) {
+            favouriteStar.animate().cancel();
+            favouriteStar.setVisibility(View.GONE);
+        }
+    }
+
     private void toggleFavourite() {
         // Use the full identity displayed in the menu, not a truncated title or a new preset.
         if (!FavouritePresets.supported(currentPresetId)) {
@@ -1544,6 +1593,35 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        int key = event.getKeyCode();
+        boolean select = key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER
+                || key == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if (select && (menu == Menu.NONE || favouriteKey == key)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0 && favouriteKey == KeyEvent.KEYCODE_UNKNOWN
+                        && menu == Menu.NONE) {
+                    favouriteKey = key;
+                    favouriteKeyHeld = false;
+                    // Capture the exact preset at the start of the hold, even if auto-change
+                    // advances the renderer before the long-press threshold.
+                    favouriteKeyPreset = ProjectMJNI.getCurrentPresetName();
+                    handler.postDelayed(favouriteHold, android.view.ViewConfiguration.getLongPressTimeout());
+                }
+                return true; // consume repeats, never toggle again
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                if (favouriteKey == key) {
+                    if (!event.isCanceled() && menu == Menu.NONE && !favouriteKeyHeld
+                            && event.getEventTime() - event.getDownTime() >= android.view.ViewConfiguration.getLongPressTimeout()) {
+                        favouriteHold.run(); // the main thread may have been busy at the deadline
+                    }
+                    boolean open = !event.isCanceled() && !favouriteKeyHeld && menu == Menu.NONE;
+                    clearFavouriteKey();
+                    if (open) showMenu(Menu.MAIN);
+                }
+                return true;
+            }
+        }
         if (menu != Menu.NONE) {  // any interaction keeps the menu open
             handler.removeCallbacks(hideMenu);
             handler.postDelayed(hideMenu, MENU_AUTO_HIDE_MS);
@@ -1853,6 +1931,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        clearFavouriteShortcut();
         closeCustomPackUpload();
         trackWatcher.stop();
         handler.removeCallbacks(uiRefresh);
@@ -1870,6 +1949,7 @@ public class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus) clearFavouriteShortcut();
         if (officialCollection != null) officialCollection.focusChanged(hasFocus);
         if (hasFocus) {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE

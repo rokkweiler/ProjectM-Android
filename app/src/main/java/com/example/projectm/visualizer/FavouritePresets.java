@@ -21,6 +21,7 @@ final class FavouritePresets {
     void toggle(String name) {
         if (supported(name) && !names.remove(name)) names.add(name);
     }
+    boolean add(String name) { return supported(name) && names.add(name); }
     void remove(String name) { names.remove(name); }
     Set<String> copy() { return new HashSet<>(names); }
     String[] names() { return names.toArray(new String[0]); }

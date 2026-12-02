@@ -638,4 +638,19 @@
             android:textSize="15sp" />
     </LinearLayout>
 
+    <!-- A non-interactive confirmation, over the visualizer and outside the settings panel. -->
+    <ImageView
+        android:id="@+id/favourite_star"
+        android:layout_width="44dp"
+        android:layout_height="44dp"
+        android:layout_gravity="top|right"
+        android:layout_marginRight="@dimen/safe_horizontal"
+        android:layout_marginTop="@dimen/safe_vertical"
+        android:src="@drawable/ic_favourite_star"
+        android:alpha="0"
+        android:focusable="false"
+        android:clickable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
 </FrameLayout>
