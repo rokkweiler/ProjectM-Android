@@ -64,7 +64,8 @@ public final class ProjectMJNI {
     public static native long getRenderedFrameSerial();
     /** Last rendered state, including actual canvas size or the diffusion fallback. */
     public static native String getNativeTrailsStatus();
-    public static native void setAnimationSpeed(float speed);
+    public static native void clearPresetCustomisations();
+    public static native void setPresetCustomisation(byte[] name, float speed, float hueDegrees);
     public static native void setPresetDuration(int seconds);
     /** Preset collection: all (default), chill, normal, intense or an installed custom pack. */
     public static native void setMusicCategory(String genreId);

@@ -1467,7 +1467,9 @@ struct Inputs {
     std::atomic<bool> blendReset{true};  // start Auto's blend scaling over at blendLevelStart
 
     std::atomic<int> nativeTrails{0}; // Standard by default; automatic resolution gates activation above 1330p
-    std::atomic<float> animationSpeed{1.0f};
+    struct Customisation { float speed{1.f}; float hue{0.f}; };
+    std::mutex customisationMutex;
+    std::unordered_map<std::string, Customisation> customisations;
     std::atomic<int> presetDuration{30};
     std::atomic<int> softCutDuration{7};
     std::atomic<bool> autoChange{true};
@@ -1578,6 +1580,9 @@ struct Engine {
     // stretched onto the surface.
     int renderWidth = 0;
     int renderHeight = 0;
+    std::string huePreset;
+    float hueDegrees = 0.f;
+    double hueUpdatedAt = 0;
     GLuint scaledFbo = 0;
     GLuint scaledTexture = 0;
     int scaledWidth = 0;
@@ -1864,22 +1869,28 @@ void RenderPresetFrame() {
     int width = g_engine.renderWidth;
     int height = g_engine.renderHeight;
     bool scaled = width != g_engine.width || height != g_engine.height;
-    if (scaled && !EnsureScaledTarget(width, height)) {
+    const bool tinted = std::abs(std::remainder(g_engine.hueDegrees, 360.f)) > 0.01f;
+    bool offscreen = scaled || tinted;
+    if (offscreen && !EnsureScaledTarget(width, height)) {
         ApplyRenderScale(1.f);
         if (g_engine.renderWidth != g_engine.width || g_engine.renderHeight != g_engine.height) {
             LOGW("Capped render target unavailable: skipping frame without exceeding 1330");
             return;
         }
         scaled = false;
+        offscreen = false; // Graceful fallback to the original palette if allocation fails.
     }
-    if (!scaled) {
+    if (!offscreen) {
         projectm_opengl_render_frame(g_engine.pm);
         return;
     }
     projectm_opengl_render_frame_fbo(g_engine.pm, g_engine.scaledFbo);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, g_engine.scaledFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    if (projectm_opengl_needs_framebuffer_copy_workaround()) {
+    if (tinted) {
+        projectm_opengl_copy_texture_with_hue(g_engine.pm, g_engine.scaledTexture,
+                                            g_engine.width, g_engine.height, g_engine.hueDegrees / 360.f);
+    } else if (projectm_opengl_needs_framebuffer_copy_workaround()) {
         projectm_opengl_copy_texture_to_framebuffer(g_engine.pm, g_engine.scaledTexture,
                                                    g_engine.width, g_engine.height);
     } else {
@@ -2343,6 +2354,9 @@ void DestroyEngineLocked(bool contextAlive) {
     g_engine.inTransition = false;
     g_engine.lastFrameAt = 0;
     g_engine.current.clear();  // the next instance resumes from g_published.currentPreset
+    g_engine.huePreset.clear();
+    g_engine.hueDegrees = 0.f;
+    g_engine.hueUpdatedAt = 0;
     g_engine.switchRequested = false;
     g_engine.lastFrameDirect = false;
     g_engine.blankSwitchPending = false;
@@ -2519,7 +2533,23 @@ JNIEXPORT void JNICALL JNI_FN(onDrawFrame)(JNIEnv*, jclass) {
                          g_inputs.command.load() == kNone && !g_inputs.categoryDirty.load();
     projectm_opengl_set_direct_output(g_engine.pm, direct);
 
-    projectm_set_animation_speed(g_engine.pm, g_inputs.animationSpeed.load());
+    Inputs::Customisation custom;
+    {
+        std::lock_guard<std::mutex> lock(g_inputs.customisationMutex);
+        auto it = g_inputs.customisations.find(g_engine.current);
+        if (it != g_inputs.customisations.end()) custom = it->second;
+    }
+    projectm_set_animation_speed(g_engine.pm, custom.speed);
+    if (g_engine.huePreset != g_engine.current) {
+        g_engine.huePreset = g_engine.current;
+        g_engine.hueDegrees = custom.hue; // Restore the saved palette on the first rendered frame.
+    } else {
+        const float delta = std::remainder(custom.hue - g_engine.hueDegrees, 360.f);
+        const float dt = static_cast<float>(std::clamp(now - g_engine.hueUpdatedAt, 0.0, 0.05));
+        const float step = 180.f * dt;
+        g_engine.hueDegrees = std::remainder(g_engine.hueDegrees + std::clamp(delta, -step, step), 360.f);
+    }
+    g_engine.hueUpdatedAt = now;
     FeedAudio();
     ApplyRenderScale(now < g_engine.scaledUntil ? g_engine.transitionScale : 1.f);
     RenderPresetFrame();
@@ -2703,8 +2733,24 @@ JNIEXPORT jstring JNICALL JNI_FN(getNativeTrailsStatus)(JNIEnv* env, jclass) {
     return env->NewStringUTF(status.c_str());
 }
 
-JNIEXPORT void JNICALL JNI_FN(setAnimationSpeed)(JNIEnv*, jclass, jfloat speed) {
-    g_inputs.animationSpeed = (speed >= 0.25f && speed <= 2.0f) ? speed : 1.0f;
+JNIEXPORT void JNICALL JNI_FN(clearPresetCustomisations)(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(g_inputs.customisationMutex);
+    g_inputs.customisations.clear();
+}
+
+JNIEXPORT void JNICALL JNI_FN(setPresetCustomisation)(JNIEnv* env, jclass, jbyteArray name, jfloat speed, jfloat hue) {
+    if (!name) return;
+    const jsize size = env->GetArrayLength(name);
+    if (size <= 0) return;
+    std::string key(static_cast<size_t>(size), '\0');
+    env->GetByteArrayRegion(name, 0, size, reinterpret_cast<jbyte*>(&key[0]));
+    if (env->ExceptionCheck()) return;
+    Inputs::Customisation value;
+    value.speed = speed >= 0.25f && speed <= 2.0f ? speed : 1.0f;
+    value.hue = std::isfinite(hue) ? std::remainder(hue, 360.f) : 0.f;
+    std::lock_guard<std::mutex> lock(g_inputs.customisationMutex);
+    if (value.speed == 1.f && value.hue == 0.f) g_inputs.customisations.erase(key);
+    else g_inputs.customisations[key] = value;
 }
 
 JNIEXPORT void JNICALL JNI_FN(setPresetDuration)(JNIEnv*, jclass, jint seconds) {

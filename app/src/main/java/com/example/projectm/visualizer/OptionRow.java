@@ -74,6 +74,16 @@ public class OptionRow extends LinearLayout {
         setActionValue(valueText);
     }
 
+    /** Refresh a live setting without firing its change callback. */
+    public void setSelectedIndex(int selected) {
+        if (action != null || options.length == 0) return;
+        int next = Math.max(0, Math.min(selected, options.length - 1));
+        if (next != index) {
+            index = next;
+            render();
+        }
+    }
+
     public void setActionTitle(String title) {
         if (!title.contentEquals(label.getText())) label.setText(title);
     }

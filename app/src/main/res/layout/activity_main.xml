@@ -514,10 +514,18 @@
             android:id="@+id/row_animation_speed"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
+        <com.example.projectm.visualizer.OptionRow
+            android:id="@+id/row_palette_hue"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+        <com.example.projectm.visualizer.OptionRow
+            android:id="@+id/row_reset_visual"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
 
             <TextView style="@style/Overlay.Meta" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:singleLine="false"
-                android:text="Experimental · scales the preset clock and feedback movement without reducing FPS. Custom effects may respond differently." />
+                android:text="Saved for this preset. Up/down outside the menu changes hue. Speed is experimental." />
             <TextView android:id="@+id/customise_back" style="@style/Overlay.Meta"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="12dp" android:text="BACK · menu" />

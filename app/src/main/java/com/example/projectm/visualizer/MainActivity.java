@@ -140,11 +140,17 @@ public class MainActivity extends Activity {
     private View mainMenu;
     private View customiseMenu;
     private OptionRow speedRow;
-    private static final String PREF_ANIMATION_SPEED = "simulation_speed_index";
     private static final float[] ANIMATION_SPEEDS = {0.25f, 0.5f, 1f};
+    private static final int DEFAULT_SPEED = 2;
+    private static final int HUE_STEPS = 24;
+    private SharedPreferences presetCustomisations;
+    private OptionRow hueRow;
+    private static final String[] HUE_LABELS = new String[HUE_STEPS];
+    static {
+        for (int i = 0; i < HUE_STEPS; i++) HUE_LABELS[i] = i == 0 ? "Original" : (i * 15) + "°";
+    }
     private static final String PREF_SHOW_MENU_STATS = "show_menu_stats";
     private View menuStats, menuGradient;
-    private int simulationSpeedIndex = 2;
     private boolean menuBackDown;
     private View advancedMenu;
     private View trackMenu;
@@ -297,9 +303,16 @@ public class MainActivity extends Activity {
             }
         });
         createQualityController();
+        presetCustomisations = getSharedPreferences("preset_customisations", MODE_PRIVATE);
+        ProjectMJNI.clearPresetCustomisations();
+        for (java.util.Map.Entry<String, ?> entry : presetCustomisations.getAll().entrySet()) {
+            if (entry.getValue() instanceof Integer) {
+                int packed = (Integer) entry.getValue();
+                ProjectMJNI.setPresetCustomisation(entry.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        ANIMATION_SPEEDS[PresetCustomisation.speed(packed)], PresetCustomisation.hue(packed) * 15f);
+            }
+        }
         visualizerView.start(renderer);
-        simulationSpeedIndex = Math.max(0, Math.min(ANIMATION_SPEEDS.length - 1, prefs.getInt(PREF_ANIMATION_SPEED, 2)));
-        ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[simulationSpeedIndex]);
         applyFrameRateCap(prefs.getInt(PREF_FRAME_RATE_CAP, profile.defaultFrameRateCap()));
 
         initMenus();
@@ -545,11 +558,24 @@ public class MainActivity extends Activity {
         customise.setupAction("Customise visual", "›", () -> showMenu(Menu.CUSTOMISE));
         speedRow = findViewById(R.id.row_animation_speed);
         speedRow.setup("Speed (test)", new String[]{"0.25×", "0.5×", "1×"},
-                simulationSpeedIndex, false, index -> {
-                    simulationSpeedIndex = index;
-                    prefs.edit().putInt(PREF_ANIMATION_SPEED, index).apply();
-                    ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[index]);
+                DEFAULT_SPEED, false, index -> {
+                    String name = ProjectMJNI.getCurrentPresetName();
+                    if (name != null && !name.isEmpty()) {
+                        saveCustomisation(name, index, PresetCustomisation.hue(customisation(name)));
+                    }
                 });
+        hueRow = findViewById(R.id.row_palette_hue);
+        hueRow.setup("Palette hue", HUE_LABELS, 0, true, index -> {
+            String name = ProjectMJNI.getCurrentPresetName();
+            if (name != null && !name.isEmpty()) {
+                saveCustomisation(name, PresetCustomisation.speed(customisation(name)), index);
+            }
+        });
+        OptionRow resetVisual = findViewById(R.id.row_reset_visual);
+        resetVisual.setupAction("Reset visual", "›", () -> {
+            String name = ProjectMJNI.getCurrentPresetName();
+            if (name != null && !name.isEmpty()) saveCustomisation(name, DEFAULT_SPEED, 0);
+        });
         OptionRow statsToggle = findViewById(R.id.row_show_menu_stats);
         statsToggle.setup("Show menu stats", new String[]{"Off", "On"},
                 prefs.getBoolean(PREF_SHOW_MENU_STATS, true) ? 1 : 0, true, index -> {
@@ -880,6 +906,7 @@ public class MainActivity extends Activity {
         ((android.view.ViewGroup) next).setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
         animateMenuPage(next, true, direction * width);
         refreshStatus();
+        if (target == Menu.CUSTOMISE) refreshCustomisationRows(ProjectMJNI.getCurrentPresetName());
         View focus;
         switch (target) {
             case MAIN:
@@ -1406,6 +1433,34 @@ public class MainActivity extends Activity {
         Toast.makeText(this, "Preset blocked · reset in Advanced › Skipped presets", Toast.LENGTH_SHORT).show();
     }
 
+    private int customisation(String name) {
+        return name == null || name.isEmpty() ? PresetCustomisation.DEFAULT
+                : presetCustomisations.getInt(name, PresetCustomisation.DEFAULT);
+    }
+
+    private void saveCustomisation(String name, int speed, int hue) {
+        int packed = PresetCustomisation.pack(speed, hue);
+        if (packed == PresetCustomisation.DEFAULT) presetCustomisations.edit().remove(name).apply();
+        else presetCustomisations.edit().putInt(name, packed).apply();
+        ProjectMJNI.setPresetCustomisation(name.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                ANIMATION_SPEEDS[PresetCustomisation.speed(packed)], PresetCustomisation.hue(packed) * 15f);
+        if (name.equals(ProjectMJNI.getCurrentPresetName())) refreshCustomisationRows(name);
+    }
+
+    private void refreshCustomisationRows(String name) {
+        if (speedRow == null || hueRow == null) return;
+        int packed = customisation(name);
+        speedRow.setSelectedIndex(PresetCustomisation.speed(packed));
+        hueRow.setSelectedIndex(PresetCustomisation.hue(packed));
+    }
+
+    private void changeHue(int direction) {
+        String name = ProjectMJNI.getCurrentPresetName();
+        if (name == null || name.isEmpty()) return;
+        int packed = customisation(name);
+        saveCustomisation(name, PresetCustomisation.speed(packed), PresetCustomisation.hue(packed) + direction);
+    }
+
     private void refreshStatus() {
         CustomPresetPack.retryPendingCleanups(directory -> ProjectMJNI.isCustomPresetPackInUse(directory.getAbsolutePath())
                 || ProjectMJNI.isOfficialPresetPackInUse(directory.getAbsolutePath()));
@@ -1417,6 +1472,7 @@ public class MainActivity extends Activity {
             currentPresetId = name == null ? "" : name;
             currentPreset = displayName(currentPresetId);
             refreshFavouriteRows();
+            refreshCustomisationRows(currentPresetId);
             if (!currentPreset.isEmpty()) {
                 setText(presetName, currentPreset);
                 presetName.setSelected(true);  // start marquee for long names
@@ -1710,7 +1766,11 @@ public class MainActivity extends Activity {
                 ProjectMJNI.previousPreset(true);
                 return true;
             case KeyEvent.KEYCODE_DPAD_UP:
+                changeHue(1);
+                return true;
             case KeyEvent.KEYCODE_DPAD_DOWN:
+                changeHue(-1);
+                return true;
             case KeyEvent.KEYCODE_INFO:
                 showTrack(true);  // the playing track again (nothing without access)
                 return true;
