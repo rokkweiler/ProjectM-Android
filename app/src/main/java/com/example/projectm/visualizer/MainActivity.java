@@ -96,9 +96,9 @@ public class MainActivity extends Activity {
     private static final String PREF_BLANK_DETECTION = "blank_detection_v3";
     private static final String PREF_TRANSITION_MODE = "transition_mode";
 
-    private static final int[] PRESET_DURATIONS = {10, 15, 20, 30, 45, 60, 90};
+    private static final int[] PRESET_DURATIONS = {60, 120, 300, 600, 900};
+    private static final int[] TRANSITION_DURATIONS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 60, 120, 300};
     private static final int[] TRACK_SECONDS = {10, 20, 30, 60, 0};  // 0 = always
-    private static final int MAX_TRANSITION = 10;
 
     private enum Menu { NONE, MAIN, ADVANCED, TRACK, MOOD, CUSTOMISE }
 
@@ -263,7 +263,7 @@ public class MainActivity extends Activity {
         reloadMood();
         mood.apply();  // the facet pool and the category (facets, all or custom)
         ProjectMJNI.setBeatCuts(prefs.getBoolean(PREF_BEAT_CUTS, false));
-        ProjectMJNI.setPresetDuration(prefs.getInt(PREF_PRESET_DURATION, 30));
+        ProjectMJNI.setPresetDuration(presetSeconds());
         ProjectMJNI.setBlankDetection(prefs.getBoolean(PREF_BLANK_DETECTION, true));
         ProjectMJNI.setTransitionMode(prefs.getInt(PREF_TRANSITION_MODE, ProjectMJNI.TRANSITION_AUTO),
                 profile.lowerBlendResolutionByDefault());
@@ -440,8 +440,18 @@ public class MainActivity extends Activity {
                 nativeTrailsLevel(), transitionSeconds(), renderBudgetGeneration);
     }
 
+    private int presetSeconds() {
+        return PRESET_DURATIONS[nearestIndex(PRESET_DURATIONS, prefs.getInt(PREF_PRESET_DURATION, 60))];
+    }
+
     private int transitionSeconds() {
-        return Math.min(MAX_TRANSITION, prefs.getInt(PREF_TRANSITION_DURATION, profile.defaultTransitionSeconds()));
+        return TRANSITION_DURATIONS[nearestIndex(TRANSITION_DURATIONS,
+                prefs.getInt(PREF_TRANSITION_DURATION, profile.defaultTransitionSeconds()))];
+    }
+
+    private static String durationLabel(int seconds) {
+        if (seconds == 0) return "Instant";
+        return seconds >= 60 && seconds % 60 == 0 ? (seconds / 60) + " min" : seconds + " s";
     }
 
     private static String heightLabel(int height) {
@@ -544,10 +554,10 @@ public class MainActivity extends Activity {
         buildMoodRows();
 
         String[] durations = new String[PRESET_DURATIONS.length];
-        for (int i = 0; i < durations.length; i++) durations[i] = PRESET_DURATIONS[i] + " s";
+        for (int i = 0; i < durations.length; i++) durations[i] = durationLabel(PRESET_DURATIONS[i]);
         OptionRow presetDuration = findViewById(R.id.row_preset_duration);
         presetDuration.setup("Preset duration", durations,
-                nearestIndex(PRESET_DURATIONS, prefs.getInt(PREF_PRESET_DURATION, 30)), false, index -> {
+                nearestIndex(PRESET_DURATIONS, presetSeconds()), false, index -> {
                     ProjectMJNI.setPresetDuration(PRESET_DURATIONS[index]);
                     prefs.edit().putInt(PREF_PRESET_DURATION, PRESET_DURATIONS[index]).apply();
                 });
@@ -671,13 +681,13 @@ public class MainActivity extends Activity {
                 });
         applyNativeTrails();
 
-        String[] transitions = new String[MAX_TRANSITION + 1];
-        transitions[0] = "Instant";
-        for (int i = 1; i <= MAX_TRANSITION; i++) transitions[i] = i + " s";
+        String[] transitions = new String[TRANSITION_DURATIONS.length];
+        for (int i = 0; i < transitions.length; i++) transitions[i] = durationLabel(TRANSITION_DURATIONS[i]);
         OptionRow transition = findViewById(R.id.row_transition);
-        transition.setup("Transition", transitions, transitionSeconds(), false, index -> {
-            prefs.edit().putInt(PREF_TRANSITION_DURATION, index).apply();
-            quality.setRenderAllocationSettings(nativeTrailsLevel(), index);
+        transition.setup("Transition", transitions, nearestIndex(TRANSITION_DURATIONS, transitionSeconds()), false, index -> {
+            int seconds = TRANSITION_DURATIONS[index];
+            prefs.edit().putInt(PREF_TRANSITION_DURATION, seconds).apply();
+            quality.setRenderAllocationSettings(nativeTrailsLevel(), seconds);
             publishRenderConfiguration(quality.currentHeight());
         });
 
@@ -823,6 +833,7 @@ public class MainActivity extends Activity {
     private void touchNavigation(int id, String text, Menu target) {
         TextView view = findViewById(id);
         view.setText(text);
+        view.setVisibility(View.VISIBLE);
         view.setGravity(Gravity.CENTER);
         view.setMinHeight(dp(48));
         view.setBackgroundResource(R.drawable.bg_option_row);

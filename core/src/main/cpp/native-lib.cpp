@@ -1818,7 +1818,9 @@ void ShaderStats(const std::string& preset, size_t& bytes, int& loops) {
 }
 
 bool UseLightweight() {
-    return g_inputs.transitionMode.load() == kTransitionLightweight;
+    // Long transitions need two live presets, not a still outgoing snapshot.
+    return g_inputs.transitionMode.load() == kTransitionLightweight &&
+           g_inputs.softCutDuration.load() <= 10;
 }
 
 // Sets projectM's window size to the surface size times `scale`. A change keeps the frames of the
@@ -2039,7 +2041,9 @@ void HandleAutoSwitch() {
     bool lightweight = !hardCut && softCut > 0 && g_engine.snapshotReady && UseLightweight();
     bool smooth = !hardCut && !lightweight;
     // Auto blends run below the render size; the new preset starts at that size right away.
-    bool scaled = smooth && softCut > 0 && g_inputs.transitionMode.load() == kTransitionAuto;
+    bool scaled = smooth && softCut > 0 &&
+                  (g_inputs.transitionMode.load() == kTransitionAuto ||
+                   (softCut > 10 && g_inputs.transitionMode.load() == kTransitionLightweight));
     g_engine.scaledUntil = 0;
     if (!lightweight) g_engine.fade.Stop();
     if (scaled) {
