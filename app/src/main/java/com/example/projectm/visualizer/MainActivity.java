@@ -649,15 +649,9 @@ public class MainActivity extends Activity {
                 });
 
         OptionRow autoUpdate = findViewById(R.id.row_auto_update);
-        if (true) { // upstream auto-update is disabled in this separate fork
-            autoUpdate.setupAction("Auto-update", "Via F-Droid", () -> Toast.makeText(this,
-                    "Installed from F-Droid, which keeps the app up to date", Toast.LENGTH_LONG).show());
-        } else {
-            autoUpdate.setup("Auto-update", new String[]{"Off", "On"}, updater.isEnabled() ? 1 : 0, true, index -> {
-                updater.setEnabled(index == 1);
-                if (index == 0) installRow.setVisibility(View.GONE);
-            });
-        }
+        // This separately signed fork must never offer upstream APKs as updates.
+        autoUpdate.setupAction("Auto-update", "Manual", () -> Toast.makeText(this,
+                "Install new Favourites builds from your fork's GitHub releases.", Toast.LENGTH_LONG).show());
 
         skippedRow = findViewById(R.id.row_skipped);
         skippedRow.setupAction("Skipped presets", "None", () -> {
