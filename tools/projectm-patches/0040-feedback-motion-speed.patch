@@ -1,0 +1,44 @@
+From: ProjectM TV Favourites
+Subject: [PATCH] Scale feedback displacement without dropping frames
+
+Scale the standard warp mesh's final UV displacement from the original
+sample coordinate. This applies after preset equations and normal
+zoom/rotation/translation/warp calculations, including the common vertex
+stage of custom warp shaders. Leave custom fragment shader movement alone.
+
+diff --git a/src/libprojectM/Renderer/RenderContext.hpp b/src/libprojectM/Renderer/RenderContext.hpp
+--- a/src/libprojectM/Renderer/RenderContext.hpp
++++ b/src/libprojectM/Renderer/RenderContext.hpp
+@@ -21,3 +21,4 @@
+     float time{0.0f};          //!< Time since the preset started, in seconds.
++    float motionSpeed{1.0f};   //!< Host multiplier for native feedback displacement.
+     int frame{0};              //!< Frames rendered so far.
+     float fps{0.0f};           //!< Frames per second.
+diff --git a/src/libprojectM/ProjectM.cpp b/src/libprojectM/ProjectM.cpp
+--- a/src/libprojectM/ProjectM.cpp
++++ b/src/libprojectM/ProjectM.cpp
+@@ -699,3 +699,4 @@
+     m_animationLastRealTime = realTime;
+     ctx.time = static_cast<float>(m_animationTime);
++    ctx.motionSpeed = m_animationSpeed;
+     return ctx;
+diff --git a/src/libprojectM/MilkdropPreset/PerPixelMesh.cpp b/src/libprojectM/MilkdropPreset/PerPixelMesh.cpp
+--- a/src/libprojectM/MilkdropPreset/PerPixelMesh.cpp
++++ b/src/libprojectM/MilkdropPreset/PerPixelMesh.cpp
+@@ -380,1 +380,2 @@
+         perPixelMeshShader->SetUniformFloat("warpTime", warpTime);
++        perPixelMeshShader->SetUniformFloat("motionSpeed", presetState.renderContext.motionSpeed);
+@@ -400,1 +401,2 @@
+         shader.SetUniformFloat("warpTime", warpTime);
++        shader.SetUniformFloat("motionSpeed", presetState.renderContext.motionSpeed);
+diff --git a/src/libprojectM/MilkdropPreset/Shaders/PresetWarpVertexShaderGlsl330.vert b/src/libprojectM/MilkdropPreset/Shaders/PresetWarpVertexShaderGlsl330.vert
+--- a/src/libprojectM/MilkdropPreset/Shaders/PresetWarpVertexShaderGlsl330.vert
++++ b/src/libprojectM/MilkdropPreset/Shaders/PresetWarpVertexShaderGlsl330.vert
+@@ -24,1 +24,2 @@
+ uniform float warpTime;
++uniform float motionSpeed;
+@@ -91,1 +92,4 @@
+     frag_TEXCOORD0.xy = vec2(u, v);
++    if (motionSpeed != 1.0) {
++        frag_TEXCOORD0.xy = mix(uv_original, frag_TEXCOORD0.xy, motionSpeed);
++    }

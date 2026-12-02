@@ -74,6 +74,10 @@ public class OptionRow extends LinearLayout {
         setActionValue(valueText);
     }
 
+    public void setActionTitle(String title) {
+        if (!title.contentEquals(label.getText())) label.setText(title);
+    }
+
     public void setActionValue(String valueText) {
         if (valueText.equals(actionValue) && value.getText().length() > 0) return;
         actionValue = valueText;

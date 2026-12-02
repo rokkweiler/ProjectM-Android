@@ -142,7 +142,8 @@ public class MainActivity extends Activity {
     private OptionRow speedRow;
     private static final String PREF_ANIMATION_SPEED = "simulation_speed_index";
     private static final float[] ANIMATION_SPEEDS = {0.25f, 0.5f, 1f};
-    private static final int[] SIMULATION_DIVISORS = {4, 2, 1};
+    private static final String PREF_SHOW_MENU_STATS = "show_menu_stats";
+    private View menuStats, menuGradient;
     private int simulationSpeedIndex = 2;
     private boolean menuBackDown;
     private View advancedMenu;
@@ -160,7 +161,6 @@ public class MainActivity extends Activity {
     private int moodRevision;   // bumped on every Mood change, refreshes the main row's summary
     private View diagnosticsPanel;
     private TextView presetName;
-    private TextView presetMeta;
     private TextView statusLine;
     private TextView diagnostics;
     private OptionRow skippedRow;
@@ -385,9 +385,8 @@ public class MainActivity extends Activity {
             }
         }
         frameRateTarget = Math.round(display.refreshRate / best);
-        int simulationDivisor = best * SIMULATION_DIVISORS[simulationSpeedIndex];
-        targetFps = display.refreshRate / simulationDivisor;
-        visualizerView.setFrameDivisor(simulationDivisor);
+        targetFps = display.refreshRate / best;
+        visualizerView.setFrameDivisor(best);
         quality.setTargetFps(targetFps);
         ProjectMJNI.setForceHardCut(false);  // any queued resolution change was dropped
     }
@@ -452,7 +451,9 @@ public class MainActivity extends Activity {
         moodRows = findViewById(R.id.mood_rows);
         diagnosticsPanel = findViewById(R.id.diagnostics_panel);
         presetName = findViewById(R.id.preset_name);
-        presetMeta = findViewById(R.id.preset_meta);
+        menuStats = findViewById(R.id.main_menu_stats);
+        menuGradient = findViewById(R.id.menu_gradient);
+        menuStats.setVisibility(prefs.getBoolean(PREF_SHOW_MENU_STATS, true) ? View.VISIBLE : View.GONE);
         statusLine = findViewById(R.id.status_line);
         diagnostics = findViewById(R.id.diagnostics);
         nowPlaying = findViewById(R.id.now_playing);
@@ -485,7 +486,7 @@ public class MainActivity extends Activity {
 
 
         favouriteRow = findViewById(R.id.row_favourite);
-        favouriteRow.setupAction("Favourite", "☆ Add", this::toggleFavourite);
+        favouriteRow.setupAction("Favourite", "", this::toggleFavourite);
         favouriteModeRow = findViewById(R.id.row_favourites_only);
         favouriteModeRow.setupAction("Favourites only", "Off", () -> setFavouritesOnly(!favouritesOnly));
         manageFavouritesRow = findViewById(R.id.row_manage_favourites);
@@ -547,8 +548,13 @@ public class MainActivity extends Activity {
                 simulationSpeedIndex, false, index -> {
                     simulationSpeedIndex = index;
                     prefs.edit().putInt(PREF_ANIMATION_SPEED, index).apply();
-                    applyFrameRateCap(prefs.getInt(PREF_FRAME_RATE_CAP, profile.defaultFrameRateCap()));
                     ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[index]);
+                });
+        OptionRow statsToggle = findViewById(R.id.row_show_menu_stats);
+        statsToggle.setup("Show menu stats", new String[]{"Off", "On"},
+                prefs.getBoolean(PREF_SHOW_MENU_STATS, true) ? 1 : 0, true, index -> {
+                    prefs.edit().putBoolean(PREF_SHOW_MENU_STATS, index == 1).apply();
+                    menuStats.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
                 });
         OptionRow diagnosticsToggle = findViewById(R.id.row_diagnostics_toggle);
         diagnosticsToggle.setupAction("Diagnostics", "›", () -> fade(diagnosticsPanel, diagnosticsPanel.getVisibility() != View.VISIBLE));
@@ -856,10 +862,12 @@ public class MainActivity extends Activity {
         }
         fade(diagnosticsPanel, false);
         if (target == Menu.NONE) {
+            fade(menuGradient, false);
             visualizerView.requestFocus();
             positionTrackOverlay(false);
             return;
         }
+        if (previous == Menu.NONE) fade(menuGradient, true);
         positionTrackOverlay(true);
         if (!pillHoldsTrack) fade(nowPlaying, false);
         if (target == Menu.MOOD) {
@@ -878,7 +886,8 @@ public class MainActivity extends Activity {
                 if (previous == Menu.ADVANCED) focus = findViewById(R.id.row_advanced);
                 else if (previous == Menu.MOOD) focus = findViewById(R.id.row_music_category);
                 else if (previous == Menu.CUSTOMISE) focus = findViewById(R.id.row_customise);
-                else focus = installRow.getVisibility() == View.VISIBLE ? installRow : findViewById(R.id.row_customise);
+                else focus = installRow.getVisibility() == View.VISIBLE ? installRow
+                        : favouriteRow.isEnabled() ? favouriteRow : findViewById(R.id.row_customise);
                 break;
             case ADVANCED: focus = findViewById(previous == Menu.TRACK ? R.id.row_track_display : R.id.row_resolution); break;
             case MOOD: focus = favouriteModeRow; break;
@@ -953,7 +962,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, "No playable favourites; restoring preset mood", Toast.LENGTH_SHORT).show();
                 setFavouritesOnly(false);
             } else {
-                musicCategoryRow.setActionValue("Favourites  ›");
+                musicCategoryRow.setActionValue("›");
                 return;
             }
         }
@@ -971,7 +980,7 @@ public class MainActivity extends Activity {
                 + ("facets".equals(applied) ? "|" + ProjectMJNI.getCategoryPresetCount("facets") : "");
         if (key.equals(displayedMusicCategory)) return;
         displayedMusicCategory = key;
-        musicCategoryRow.setActionValue(moodSummary(applied) + "  ›");
+        musicCategoryRow.setActionValue("›");
     }
 
     /** The Preset mood row's value: Custom, All or the size of the facet pool. */
@@ -1283,8 +1292,9 @@ public class MainActivity extends Activity {
     private void refreshFavouriteRows() {
         if (favouriteRow == null) return;
         boolean supported = FavouritePresets.supported(currentPresetId);
-        favouriteRow.setActionValue(!supported ? "Unavailable" :
-                favourites.contains(currentPresetId) ? "★ Remove" : "☆ Add");
+        favouriteRow.setActionTitle(supported && favourites.contains(currentPresetId) ? "Unfavourite" : "Favourite");
+        favouriteRow.setEnabled(supported);
+        favouriteRow.setAlpha(supported ? 1f : 0.5f);
         favouriteModeRow.setActionValue(favouritesOnly ? "On" : "Off");
         manageFavouritesRow.setActionValue(favourites.size() + " ›");
     }
@@ -1418,8 +1428,6 @@ public class MainActivity extends Activity {
         int skipped = ProjectMJNI.getSkippedCount();
         String mode = quality.isAuto() ? "auto" : quality.isNative() ? "native" : "fixed";
         if (menu == Menu.MAIN) {
-            setText(presetMeta, numberFormat.format(ProjectMJNI.getPresetCount()) + " presets in rotation"
-                    + (skipped > 0 ? "  ·  " + numberFormat.format(skipped) + " skipped" : ""));
             setText(statusLine, String.format(Locale.US, "%5.1f fps  ·  %s %s",
                     renderer.getCurrentFps(), heightLabel(quality.currentHeight()), mode));
         } else if (menu == Menu.TRACK) {

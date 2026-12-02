@@ -58,14 +58,21 @@
     </LinearLayout>
 
     <!-- Settings panel: compact card inside the overscan-safe area -->
-    <ScrollView
+    <FrameLayout android:id="@+id/menu_pages"
+        android:layout_width="@dimen/panel_width" android:layout_height="match_parent"
+        android:layout_gravity="top|left" android:clipChildren="true" android:clipToPadding="true">
+        <View android:id="@+id/menu_gradient"
+            android:layout_width="match_parent" android:layout_height="match_parent"
+            android:background="@drawable/bg_left_menu_gradient" android:alpha="0"
+            android:visibility="gone" android:focusable="false" android:clickable="false" />
+
+<ScrollView
         android:id="@+id/overlay_menu"
         android:layout_width="@dimen/panel_width"
         android:layout_height="match_parent"
         android:layout_gravity="top|left"
-        android:background="@drawable/bg_left_menu_gradient"
         android:alpha="0"
-        android:fillViewport="false"
+        android:fillViewport="true"
         android:scrollbars="none"
         android:clipToPadding="false"
         android:visibility="gone">
@@ -80,31 +87,26 @@
             android:paddingBottom="24dp">
 
         <!-- Current preset -->
-        <TextView
-            style="@style/Overlay.Caption"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:text="Preset" />
+        
 
         <TextView
             android:id="@+id/preset_name"
             style="@style/Overlay.Title"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
+            android:layout_marginStart="4dp"
             android:layout_marginTop="4dp"
             android:layout_marginEnd="12dp"
             android:text="Loading…" />
 
-        <TextView
-            android:id="@+id/preset_meta"
-            style="@style/Overlay.Meta"
+        
+
+        <Space android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+
+        <com.example.projectm.visualizer.OptionRow
+            android:id="@+id/row_favourite"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginTop="2dp"
-            android:text="" />
+            android:layout_height="wrap_content" />
 
         <com.example.projectm.visualizer.OptionRow
             android:id="@+id/row_customise"
@@ -114,10 +116,7 @@
 
 
 
-        <com.example.projectm.visualizer.OptionRow
-            android:id="@+id/row_favourite"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+        
 
 
 
@@ -150,7 +149,12 @@
 
         
 
-        <!-- Status: fixed width so frequent text updates do not trigger relayouts -->
+        <Space android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+
+        <LinearLayout android:id="@+id/main_menu_stats"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical">
+        <!-- Optional technical statistics -->
         <TextView
             android:id="@+id/status_line"
             style="@style/Overlay.Meta"
@@ -173,6 +177,7 @@
             android:layout_marginTop="2dp"
             android:text="" />
 
+        </LinearLayout>
         <TextView
             android:id="@+id/menu_close"
             style="@style/Overlay.Meta"
@@ -185,13 +190,11 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Advanced panel: slides over the main panel; BACK returns -->
-    <ScrollView
+<ScrollView
         android:id="@+id/advanced_menu"
         android:layout_width="@dimen/panel_width"
         android:layout_height="match_parent"
         android:layout_gravity="top|left"
-        android:background="@drawable/bg_left_menu_gradient"
         android:alpha="0"
         android:fillViewport="false"
         android:scrollbars="none"
@@ -310,6 +313,11 @@
             android:layout_height="wrap_content" />
 
             <com.example.projectm.visualizer.OptionRow
+                android:id="@+id/row_show_menu_stats"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <com.example.projectm.visualizer.OptionRow
             android:id="@+id/row_diagnostics_toggle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content" />
@@ -326,13 +334,11 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Mood panel: slides over the main panel like the advanced one; BACK returns -->
-    <ScrollView
+<ScrollView
         android:id="@+id/mood_menu"
         android:layout_width="@dimen/panel_width"
         android:layout_height="match_parent"
         android:layout_gravity="top|left"
-        android:background="@drawable/bg_left_menu_gradient"
         android:alpha="0"
         android:fillViewport="false"
         android:scrollbars="none"
@@ -424,13 +430,11 @@
         </LinearLayout>
     </ScrollView>
 
-    <!-- Track display panel: slides over the main panel like the advanced one; BACK returns -->
-    <ScrollView
+<ScrollView
         android:id="@+id/track_menu"
         android:layout_width="@dimen/panel_width"
         android:layout_height="match_parent"
         android:layout_gravity="top|left"
-        android:background="@drawable/bg_left_menu_gradient"
         android:alpha="0"
         android:fillViewport="false"
         android:scrollbars="none"
@@ -493,6 +497,43 @@
         </LinearLayout>
     </ScrollView>
 
+<ScrollView
+        android:id="@+id/customise_menu"
+        android:layout_width="@dimen/panel_width"
+        android:layout_height="match_parent"
+        android:layout_gravity="top|left"
+        android:alpha="0"
+        android:scrollbars="none"
+        android:visibility="gone">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingStart="18dp" android:paddingEnd="28dp"
+            android:paddingTop="24dp" android:paddingBottom="24dp">
+            <TextView style="@style/Overlay.Caption" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:text="Customise visualisation" />
+        <com.example.projectm.visualizer.OptionRow
+            android:id="@+id/row_animation_speed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+
+            <TextView style="@style/Overlay.Meta" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:singleLine="false"
+                android:text="Experimental · scales the preset clock and feedback movement without reducing FPS. Custom effects may respond differently." />
+            <TextView android:id="@+id/customise_back" style="@style/Overlay.Meta"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp" android:text="BACK · menu" />
+        </LinearLayout>
+    </ScrollView>
+    </FrameLayout>
+
+    <!-- Advanced panel: slides over the main panel; BACK returns -->
+    
+
+    <!-- Mood panel: slides over the main panel like the advanced one; BACK returns -->
+    
+
+    <!-- Track display panel: slides over the main panel like the advanced one; BACK returns -->
+    
+
     <!-- Diagnostics: next to the advanced panel (the main panel is hidden then), so every line fits;
          below the track corner, which stays on screen -->
     <LinearLayout
@@ -526,33 +567,7 @@
 
     </LinearLayout>
 
-    <ScrollView
-        android:id="@+id/customise_menu"
-        android:layout_width="@dimen/panel_width"
-        android:layout_height="match_parent"
-        android:layout_gravity="top|left"
-        android:background="@drawable/bg_left_menu_gradient"
-        android:alpha="0"
-        android:scrollbars="none"
-        android:visibility="gone">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:paddingStart="18dp" android:paddingEnd="28dp"
-            android:paddingTop="24dp" android:paddingBottom="24dp">
-            <TextView style="@style/Overlay.Caption" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:text="Customise visualisation" />
-        <com.example.projectm.visualizer.OptionRow
-            android:id="@+id/row_animation_speed"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
-
-            <TextView style="@style/Overlay.Meta" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:singleLine="false"
-                android:text="Experimental · slows the preset clock and frame updates. Lower speeds may look less smooth. 1× restores normal speed." />
-            <TextView android:id="@+id/customise_back" style="@style/Overlay.Meta"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="12dp" android:text="BACK · menu" />
-        </LinearLayout>
-    </ScrollView>
+    
 
     <!-- Now-playing pill: the playing track when Track display › Pill style is on (needs
          notification-listener access); also tells about missing audio and a downloaded update -->
@@ -598,8 +613,8 @@
         android:layout_width="44dp"
         android:layout_height="44dp"
         android:layout_gravity="top|right"
-        android:layout_marginRight="@dimen/safe_horizontal"
-        android:layout_marginTop="@dimen/safe_vertical"
+        android:layout_marginRight="80dp"
+        android:layout_marginTop="54dp"
         android:src="@drawable/ic_favourite_star"
         android:alpha="0"
         android:focusable="false"
