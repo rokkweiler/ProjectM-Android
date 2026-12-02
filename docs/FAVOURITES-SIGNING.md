@@ -27,7 +27,7 @@ Write-Host 'Signing bundle copied to clipboard. Paste ONLY into the GitHub Actio
 
 Create the repository Actions secret named `FAVOURITES_SIGNING_BUNDLE` at https://github.com/rokkweiler/ProjectM-Android/settings/secrets/actions . Paste the clipboard value into Secret and save. Clear your clipboard afterwards. The backup JSON contains the private signing key and password: keep it in secure private storage, not a shared or synced folder. Losing it would make future in-place updates impossible. Never generate a different key for the same installed app.
 
-Then rerun the failed Favourites TV APK workflow or push another commit. It deliberately fails without the secret; there is no debug-key fallback for publishing. The build creates a normal (not prerelease) versioned GitHub release with a versioned APK for the updater and an unversioned alias for first-time installation.
+Then push a fresh commit to trigger a new Favourites TV APK workflow after adding the secret. A rerun of an earlier workflow may not pick up newly added secrets. It deliberately fails without the secret; there is no debug-key fallback for publishing. The build creates a normal (not prerelease) versioned GitHub release with a versioned APK for the updater and an unversioned alias for first-time installation.
 
 ## First installation
 
