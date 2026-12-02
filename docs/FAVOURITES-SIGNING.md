@@ -34,3 +34,7 @@ Then push a fresh commit to trigger a new Favourites TV APK workflow after addin
 Uninstall only the previous temporary-key **Favourites** test app, not the upstream app. This one-time uninstall removes that test app's local data. Install the first permanently signed APK from the fork. Later signed updates retain data and use increasing Android version codes. The stable bootstrap URL is https://github.com/rokkweiler/ProjectM-Android/releases/latest/download/ProjectM-TV-Favourites.apk after a signed release exists.
 
 Do not replace a previously published version tag or change the signing key. GitHub-hosted runners have temporary debug keys; those old test releases cannot be used as an update base.
+
+## In-place update smoke test
+
+After installing the first permanently signed release, save a favourite and use Settings > Advanced > Check for updates when the next signed release has published. Confirm Android installs the update over the existing app, then verify the saved favourite and settings remain. No uninstall should be needed.
