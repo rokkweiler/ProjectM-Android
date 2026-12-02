@@ -16,6 +16,7 @@ final class Updater {
     boolean isViaFDroid() { return true; }
     boolean isEnabled() { return false; }
     void setEnabled(boolean enabled) { }
+    void checkNow() { }
     String readyVersion() { return null; }
     String statusLabel() { return "Updates via F-Droid"; }
     void onResume() { }

@@ -3,6 +3,9 @@ on:
   push:
     branches: [tv-favourites]
   workflow_dispatch:
+concurrency:
+  group: favourites-tv-release
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -20,14 +23,47 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
+      - name: Set monotonic version
+        run: |
+          echo "PROJECTM_RELEASE_VERSION=2.3.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          echo "PROJECTM_RELEASE_VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
       - name: Prepare Android SDK
         run: |
           echo "sdk.dir=${ANDROID_HOME}" > local.properties
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1" "ndk;27.3.13750724" "platforms;android-34" > /dev/null
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --install "cmake;3.22.1" "ndk;27.3.13750724" "platforms;android-34" "build-tools;34.0.0" > /dev/null
       - name: JVM unit tests
         run: ./gradlew :app:testReleaseUnitTest :core:testReleaseUnitTest --no-daemon
+      - name: Restore permanent signing key (required)
+        env:
+          SIGNING_BUNDLE: ${{ secrets.FAVOURITES_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import os, json, base64, re
+          from pathlib import Path
+          raw = os.environ.get("SIGNING_BUNDLE", "")
+          if not raw:
+              raise SystemExit("Missing repository secret FAVOURITES_SIGNING_BUNDLE; refusing to publish a temporary-key APK.")
+          bundle = json.loads(raw)
+          password = bundle["password"]
+          if not re.fullmatch(r"[0-9a-fA-F]{48}", password):
+              raise SystemExit("Invalid signing bundle password format")
+          print("::add-mask::" + password)
+          p = Path(os.environ["RUNNER_TEMP"]) / "favourites.p12"
+          p.write_bytes(base64.b64decode(bundle["keystore"], validate=True))
+          p.chmod(0o600)
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              env.write(f"SIGNING_KEYSTORE_PATH={p}\nSIGNING_STORE_PASSWORD={password}\nSIGNING_KEY_ALIAS=favourites\nSIGNING_KEY_PASSWORD={password}\n")
+          PY
       - name: Build installable TV APK
         run: ./gradlew :app:assembleRelease -PprojectmCoreRenderingPolicy=native --no-daemon --stacktrace
+      - name: Verify APK signature and version
+        run: |
+          "${ANDROID_HOME}/build-tools/34.0.0/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          test "$("${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer" manifest version-code app/build/outputs/apk/release/app-release.apk)" = "$PROJECTM_RELEASE_VERSION_CODE"
+          test "$("${ANDROID_HOME}/cmdline-tools/latest/bin/apkanalyzer" manifest version-name app/build/outputs/apk/release/app-release.apk)" = "$PROJECTM_RELEASE_VERSION"
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/favourites.p12"
       - uses: actions/upload-artifact@v4
         with:
           name: ProjectM-TV-Favourites
@@ -43,10 +79,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ProjectM-TV-Favourites
-      - name: Publish test APK
+      - name: Publish signed update
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: favourites-test-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          mv app-release.apk ProjectM-TV-Favourites.apk
-          gh release create "$TAG" ProjectM-TV-Favourites.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "ProjectM TV Favourites test build" --notes "Experimental fork; upstream unaffected. Debug-key signed on this runner; future builds may require reinstalling."
+          VERSION="2.3.${GITHUB_RUN_NUMBER}"
+          TAG="v$VERSION"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; not replacing immutable version."
+            exit 0
+          fi
+          mv app-release.apk "projectM-TV-$VERSION.apk"
+          cp "projectM-TV-$VERSION.apk" ProjectM-TV-Favourites.apk
+          gh release create "$TAG" "projectM-TV-$VERSION.apk" ProjectM-TV-Favourites.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "ProjectM TV Favourites $VERSION" --notes "Permanently signed TV build. Existing signed Favourites installations can update in place; initial temporary-key installations require a one-time reinstall."

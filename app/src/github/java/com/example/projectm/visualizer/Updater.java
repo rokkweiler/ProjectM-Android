@@ -43,9 +43,9 @@ final class Updater {
     interface Listener { void onUpdateReady(String version); }
 
     private static final String TAG = "ProjectMTV";
-    static final String REPO = "https://github.com/johnneerdael/ProjectM-Android";
+    static final String REPO = "https://github.com/rokkweiler/ProjectM-Android";
     static final String APK_MIME = "application/vnd.android.package-archive";
-    private static final String PREF_ENABLED = "auto_update";
+    private static final String PREF_ENABLED = "favourites_auto_update";
     private static final String PREF_CHECKED_AT = "update_checked_at";
     private static final long CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L;
     private static final long CHECK_DELAY_MS = 10000;  // after launch: startup work goes first
@@ -137,9 +137,16 @@ final class Updater {
 
     private final Runnable announceDownloaded = () -> {
         if (!isEnabled()) return;
-        String ready = cleanUp(installedVersion(testVersion()));
+        String ready = cleanUp(installedVersion(null));
         if (ready != null) announce(ready);
     };
+
+    /** User-requested check; the same worker serializes downloads and automatic checks. */
+    void checkNow() {
+        if (!isEnabled()) return;
+        worker.removeCallbacks(dueCheck);
+        worker.post(() -> check(true));
+    }
 
     void setEnabled(boolean enabled) {
         if (viaFDroid) return;
@@ -168,7 +175,7 @@ final class Updater {
         String version = readyVersion;
         if (version == null) return false;
         File apk = new File(updatesDir(), apkName(version));
-        if (!apk.isFile()) return false;
+        if (!apk.isFile() || verify(apk, false) != null) return false;
         Uri uri;
         if (Build.VERSION.SDK_INT >= 24) {
             uri = UpdateFileProvider.uriFor(context, apk.getName());
@@ -209,7 +216,7 @@ final class Updater {
     /** On the worker thread. */
     private void check(boolean force) {
         if (!isEnabled()) return;
-        String test = testVersion();
+        String test = null; // production fork never bypasses the newer-version requirement
         String installed = installedVersion(test);
         String ready = cleanUp(installed);
         if (ready != null) announce(ready);
@@ -403,7 +410,7 @@ final class Updater {
         if (files == null) return null;
         for (File file : files) {
             Matcher m = APK_NAME.matcher(file.getName());
-            if (m.matches() && compareVersions(m.group(1), installed) > 0 && ready == null) {
+            if (m.matches() && compareVersions(m.group(1), installed) > 0 && ready == null && verify(file, false) == null) {
                 ready = m.group(1);
             } else if (!file.delete()) {
                 Log.w(TAG, "Update: cannot delete " + file);
@@ -515,10 +522,10 @@ final class Updater {
         return m.find() ? m.group(1) : null;
     }
 
-    /** "https://github.com/johnneerdael/<repo>/releases/latest" → itself; null for anything else. */
+    /** "https://github.com/rokkweiler/<repo>/releases/latest" → itself; null for anything else. */
     static String latestUrlOfRenamedRepo(String location) {
         return location != null
-                && location.trim().matches("https://github\\.com/johnneerdael/[A-Za-z0-9._-]+/releases/latest/?")
+                && location.trim().matches("https://github\\.com/rokkweiler/[A-Za-z0-9._-]+/releases/latest/?")
                 ? location.trim() : null;
     }
 

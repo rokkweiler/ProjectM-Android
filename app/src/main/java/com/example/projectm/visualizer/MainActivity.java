@@ -232,8 +232,6 @@ public class MainActivity extends Activity {
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         favourites = new FavouritePresets(prefs.getStringSet(PREF_FAVOURITES, Collections.emptySet()));
         favouritesOnly = prefs.getBoolean(PREF_FAVOURITES_ONLY, false) && favourites.size() > 0;
-        // This fork is installed separately and must not download upstream APK updates.
-        prefs.edit().putBoolean("auto_update", false).apply();
         if (BuildConfig.TOUCHSCREEN) phoneAudio = new PhoneAudioInput(this, prefs);
         lastPlayerSession = prefs.getInt(PREF_LAST_PLAYER_SESSION, 0);
         profile = DeviceProfile.detect(this);
@@ -649,9 +647,25 @@ public class MainActivity extends Activity {
                 });
 
         OptionRow autoUpdate = findViewById(R.id.row_auto_update);
-        // This separately signed fork must never offer upstream APKs as updates.
-        autoUpdate.setupAction("Auto-update", "Manual", () -> Toast.makeText(this,
-                "Install new Favourites builds from your fork's GitHub releases.", Toast.LENGTH_LONG).show());
+        OptionRow checkUpdate = findViewById(R.id.row_check_update);
+        if (updater.isViaFDroid()) {
+            autoUpdate.setupAction("Auto-update", "Via F-Droid", () -> Toast.makeText(this,
+                    "Installed from F-Droid, which keeps the app up to date", Toast.LENGTH_LONG).show());
+            checkUpdate.setVisibility(View.GONE);
+        } else {
+            autoUpdate.setup("Auto-update", new String[]{"Off", "On"}, updater.isEnabled() ? 1 : 0, true, index -> {
+                updater.setEnabled(index == 1);
+                if (index == 0) installRow.setVisibility(View.GONE);
+            });
+            checkUpdate.setupAction("Check for updates", "Check ›", () -> {
+                if (!updater.isEnabled()) {
+                    Toast.makeText(this, "Turn Auto-update on first", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                updater.checkNow();
+                Toast.makeText(this, "Checking for updates. See Advanced for update status.", Toast.LENGTH_SHORT).show();
+            });
+        }
 
         skippedRow = findViewById(R.id.row_skipped);
         skippedRow.setupAction("Skipped presets", "None", () -> {

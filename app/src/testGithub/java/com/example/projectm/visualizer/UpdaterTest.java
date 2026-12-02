@@ -28,27 +28,29 @@ public class UpdaterTest {
 
     @Test
     public void versionFromTheLatestReleaseRedirect() {
-        assertEquals("1.9.18", Updater.versionFromTagUrl("https://github.com/johnneerdael/ProjectM-TV/releases/tag/v1.9.18"));
-        assertEquals("2.0", Updater.versionFromTagUrl("https://github.com/johnneerdael/ProjectM-TV/releases/tag/v2.0/"));
-        assertNull(Updater.versionFromTagUrl("https://github.com/johnneerdael/ProjectM-TV/releases"));
-        assertNull(Updater.versionFromTagUrl("https://github.com/johnneerdael/ProjectM-TV/releases/tag/nightly"));
-        assertNull(Updater.versionFromTagUrl("https://github.com/johnneerdael/ProjectM-TV/releases/tag/v1.9.18-beta"));
+        assertEquals("1.9.18", Updater.versionFromTagUrl("https://github.com/rokkweiler/ProjectM-TV/releases/tag/v1.9.18"));
+        assertEquals("2.0", Updater.versionFromTagUrl("https://github.com/rokkweiler/ProjectM-TV/releases/tag/v2.0/"));
+        assertNull(Updater.versionFromTagUrl("https://github.com/rokkweiler/ProjectM-TV/releases"));
+        assertNull(Updater.versionFromTagUrl("https://github.com/rokkweiler/ProjectM-TV/releases/tag/nightly"));
+        assertNull(Updater.versionFromTagUrl("https://github.com/rokkweiler/ProjectM-TV/releases/tag/v1.9.18-beta"));
     }
 
     @Test
     public void followsOnlyARenamedRepositorysLatestRelease() {
         // GitHub answers a former repository name with the new name's releases/latest first.
-        assertEquals("https://github.com/johnneerdael/ProjectM-Android/releases/latest",
-                Updater.latestUrlOfRenamedRepo("https://github.com/johnneerdael/ProjectM-Android/releases/latest"));
+        assertEquals("https://github.com/rokkweiler/ProjectM-Android/releases/latest",
+                Updater.latestUrlOfRenamedRepo("https://github.com/rokkweiler/ProjectM-Android/releases/latest"));
         assertNull(Updater.latestUrlOfRenamedRepo("https://github.com/someone-else/ProjectM-Android/releases/latest"));
-        assertNull(Updater.latestUrlOfRenamedRepo("http://github.com/johnneerdael/ProjectM-Android/releases/latest"));
-        assertNull(Updater.latestUrlOfRenamedRepo("https://github.com/johnneerdael/ProjectM-Android/releases"));
-        assertNull(Updater.latestUrlOfRenamedRepo("https://example.com/johnneerdael/ProjectM-Android/releases/latest"));
+        assertNull(Updater.latestUrlOfRenamedRepo("http://github.com/rokkweiler/ProjectM-Android/releases/latest"));
+        assertNull(Updater.latestUrlOfRenamedRepo("https://github.com/rokkweiler/ProjectM-Android/releases"));
+        assertNull(Updater.latestUrlOfRenamedRepo("https://example.com/rokkweiler/ProjectM-Android/releases/latest"));
         assertNull(Updater.latestUrlOfRenamedRepo(null));
     }
 
     @Test
     public void versionsCompareNumerically() {
+        assertTrue(Updater.compareVersions("2.3.100", "2.3.99") > 0);
+        assertEquals("https://github.com/rokkweiler/ProjectM-Android", Updater.REPO);
         assertTrue(Updater.compareVersions("1.9.10", "1.9.9") > 0);
         assertTrue(Updater.compareVersions("1.10", "1.9.18") > 0);
         assertTrue(Updater.compareVersions("1.9.18", "1.9.19") < 0);
