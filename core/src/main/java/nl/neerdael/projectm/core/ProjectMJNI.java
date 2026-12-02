@@ -141,6 +141,8 @@ public final class ProjectMJNI {
     public static native void setMeshSize(int width, int height);
     /** Adds the current preset to the skip list and moves on (hard cut). */
     public static native void skipCurrentPreset();
+    /** Persistently block the exact UTF-8 preset identity selected by the user. */
+    public static native void blockPreset(byte[] name);
     /**
      * Enables skipping of presets that stay black while music plays. Off by default: output is
      * always measured and logged, but only skipped on request.

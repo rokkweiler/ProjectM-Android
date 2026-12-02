@@ -1484,6 +1484,8 @@ struct Inputs {
     std::atomic<uint64_t> categoryRequestedSerial{0};
     std::atomic<uint64_t> categoryAppliedSerial{0};
 
+    std::mutex blockedMutex;
+    std::vector<std::string> blockedRequests;
     std::mutex pcmMutex;
     std::vector<uint8_t> pcm;
     std::atomic<float> audioLevel{0.f};
@@ -2054,6 +2056,13 @@ void HandleAutoSwitch() {
 
 void HandleCommands() {
     if (g_library.RestorePending()) return;
+    std::vector<std::string> blocked;
+    {
+        std::lock_guard<std::mutex> lock(g_inputs.blockedMutex);
+        blocked.swap(g_inputs.blockedRequests);
+    }
+    for (const auto& name : blocked) g_library.MarkSkipped(name, "blocked by user");
+    if (!blocked.empty()) g_inputs.categoryDirty = true;
     if (g_inputs.categoryDirty.exchange(false)) {
         std::string requested;
         uint64_t serial;
@@ -2717,15 +2726,29 @@ JNIEXPORT void JNICALL JNI_FN(setPresetPool)(JNIEnv* env, jclass, jobjectArray n
     for (jsize i = 0; i < count; ++i) {
         auto item = static_cast<jstring>(env->GetObjectArrayElement(names, i));
         if (!item) continue;
-        const char* text = env->GetStringUTFChars(item, nullptr);
-        if (!text) {
-            // Out of memory: an exception is pending. Never apply a partial pool.
+        // Standard UTF-8, not JNI modified UTF-8: the index and current-name API
+        // use standard UTF-8, including supplementary Unicode characters.
+        jclass type = env->GetObjectClass(item);
+        if (!type) { env->DeleteLocalRef(item); return; }
+        jmethodID getBytes = env->GetMethodID(type, "getBytes", "(Ljava/lang/String;)[B");
+        jstring encoding = getBytes ? env->NewStringUTF("UTF-8") : nullptr;
+        jbyteArray bytes = encoding ? static_cast<jbyteArray>(env->CallObjectMethod(item, getBytes, encoding)) : nullptr;
+        if (!bytes || env->ExceptionCheck()) {
+            if (bytes) env->DeleteLocalRef(bytes);
+            if (encoding) env->DeleteLocalRef(encoding);
+            env->DeleteLocalRef(type);
             env->DeleteLocalRef(item);
             return;
         }
-        pool.emplace_back(text);
-        env->ReleaseStringUTFChars(item, text);
+        jsize length = env->GetArrayLength(bytes);
+        std::string name(static_cast<size_t>(length), '\0');
+        if (length > 0) env->GetByteArrayRegion(bytes, 0, length, reinterpret_cast<jbyte*>(&name[0]));
+        env->DeleteLocalRef(bytes);
+        env->DeleteLocalRef(encoding);
+        env->DeleteLocalRef(type);
         env->DeleteLocalRef(item);
+        if (env->ExceptionCheck()) return;
+        pool.push_back(std::move(name));
     }
     g_library.SetPool(std::move(pool));
     {
@@ -2880,6 +2903,18 @@ JNIEXPORT void JNICALL JNI_FN(setMeshSize)(JNIEnv*, jclass, jint width, jint hei
     g_inputs.meshWidth = width;
     g_inputs.meshHeight = height;
     g_inputs.settingsDirty = true;
+}
+
+JNIEXPORT void JNICALL JNI_FN(blockPreset)(JNIEnv* env, jclass, jbyteArray bytes) {
+    if (!bytes) return;
+    const jsize length = env->GetArrayLength(bytes);
+    if (length <= 0 || length > 65536) return;
+    std::string name(static_cast<size_t>(length), '\0');
+    env->GetByteArrayRegion(bytes, 0, length, reinterpret_cast<jbyte*>(&name[0]));
+    if (env->ExceptionCheck() || name.find_first_of("\r\n") != std::string::npos ||
+        name.find('\0') != std::string::npos) return;
+    std::lock_guard<std::mutex> lock(g_inputs.blockedMutex);
+    g_inputs.blockedRequests.push_back(std::move(name));
 }
 
 JNIEXPORT void JNICALL JNI_FN(skipCurrentPreset)(JNIEnv*, jclass) {

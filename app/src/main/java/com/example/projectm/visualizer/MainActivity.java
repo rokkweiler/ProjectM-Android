@@ -1297,15 +1297,11 @@ public class MainActivity extends Activity {
     private void blockPreset() {
         String shown = currentPresetId;
         if (shown.isEmpty()) return;
-        // The engine's persisted skip list already excludes presets from every rotation.
-        // Don't block a different preset if it switched since the menu last refreshed.
-        if (!shown.equals(ProjectMJNI.getCurrentPresetName())) {
-            Toast.makeText(this, "Preset changed; try again", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        // Pass the exact displayed identity, not a command that skips whichever preset
+        // happens to be on screen when the renderer receives it.
+        ProjectMJNI.blockPreset(shown.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         favourites.remove(shown);
         afterFavouritesChanged();
-        ProjectMJNI.skipCurrentPreset();
         Toast.makeText(this, "Preset blocked · reset in Advanced › Skipped presets", Toast.LENGTH_SHORT).show();
     }
 
