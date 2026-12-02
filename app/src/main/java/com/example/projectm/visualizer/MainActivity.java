@@ -140,8 +140,11 @@ public class MainActivity extends Activity {
     private View mainMenu;
     private View customiseMenu;
     private OptionRow speedRow;
-    private static final String PREF_ANIMATION_SPEED = "animation_speed_index";
-    private static final float[] ANIMATION_SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
+    private static final String PREF_ANIMATION_SPEED = "simulation_speed_index";
+    private static final float[] ANIMATION_SPEEDS = {0.25f, 0.5f, 1f};
+    private static final int[] SIMULATION_DIVISORS = {4, 2, 1};
+    private int simulationSpeedIndex = 2;
+    private boolean menuBackDown;
     private View advancedMenu;
     private View trackMenu;
     private View moodMenu;
@@ -160,8 +163,6 @@ public class MainActivity extends Activity {
     private TextView presetMeta;
     private TextView statusLine;
     private TextView diagnostics;
-    private AudioMeterView audioMeter;
-    private TextView audioStatus;
     private OptionRow skippedRow;
     private OptionRow lastExitRow;
     private AlertDialog exitReportDialog;
@@ -203,16 +204,6 @@ public class MainActivity extends Activity {
     };
 
     private final Runnable hideMenu = () -> showMenu(Menu.NONE);
-    private final Runnable audioMeterRefresh = new Runnable() {
-        @Override
-        public void run() {
-            if (menu != Menu.MAIN) return;
-            float level = ProjectMJNI.getAudioLevel();
-            audioMeter.setLevel(level);
-            setText(audioStatus, audioStatus(level));
-            handler.postDelayed(this, AUDIO_METER_MS);
-        }
-    };
     private TrackWatcher trackWatcher;
     private TrackCorner trackCorner;
     private TrackWatcher.Track currentTrack;
@@ -307,6 +298,8 @@ public class MainActivity extends Activity {
         });
         createQualityController();
         visualizerView.start(renderer);
+        simulationSpeedIndex = Math.max(0, Math.min(ANIMATION_SPEEDS.length - 1, prefs.getInt(PREF_ANIMATION_SPEED, 2)));
+        ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[simulationSpeedIndex]);
         applyFrameRateCap(prefs.getInt(PREF_FRAME_RATE_CAP, profile.defaultFrameRateCap()));
 
         initMenus();
@@ -392,8 +385,9 @@ public class MainActivity extends Activity {
             }
         }
         frameRateTarget = Math.round(display.refreshRate / best);
-        targetFps = display.refreshRate / best;
-        visualizerView.setFrameDivisor(best);
+        int simulationDivisor = best * SIMULATION_DIVISORS[simulationSpeedIndex];
+        targetFps = display.refreshRate / simulationDivisor;
+        visualizerView.setFrameDivisor(simulationDivisor);
         quality.setTargetFps(targetFps);
         ProjectMJNI.setForceHardCut(false);  // any queued resolution change was dropped
     }
@@ -461,8 +455,6 @@ public class MainActivity extends Activity {
         presetMeta = findViewById(R.id.preset_meta);
         statusLine = findViewById(R.id.status_line);
         diagnostics = findViewById(R.id.diagnostics);
-        audioMeter = findViewById(R.id.audio_meter);
-        audioStatus = findViewById(R.id.audio_status);
         nowPlaying = findViewById(R.id.now_playing);
         nowPlayingIcon = findViewById(R.id.now_playing_icon);
         nowPlayingText = findViewById(R.id.now_playing_text);
@@ -491,9 +483,6 @@ public class MainActivity extends Activity {
         versionInfo.setText(getString(R.string.engine_version_info,
                 appVersion(), ProjectMJNI.getVersion()));
 
-        ((OptionRow) findViewById(R.id.prev_preset_button)).setupAction("Previous preset", "‹", () -> ProjectMJNI.previousPreset(true));
-        ((OptionRow) findViewById(R.id.random_preset_button)).setupAction("Random preset", "›", () -> ProjectMJNI.randomPreset(true));
-        ((OptionRow) findViewById(R.id.next_preset_button)).setupAction("Next preset", "›", () -> ProjectMJNI.nextPreset(true));
 
         favouriteRow = findViewById(R.id.row_favourite);
         favouriteRow.setupAction("Favourite", "☆ Add", this::toggleFavourite);
@@ -526,15 +515,13 @@ public class MainActivity extends Activity {
                 });
 
         musicCategoryRow = findViewById(R.id.row_music_category);
-        musicCategoryRow.setupAction("Preset mood", "›", () -> {
-            if (favouritesOnly) setFavouritesOnly(false);
-            showMenu(Menu.MOOD);
-        });
+        musicCategoryRow.setupAction("Presets", "›", () -> showMenu(Menu.MOOD));
         refreshMusicCategory();
 
         // Mood panel
         moodClearRow = findViewById(R.id.row_mood_clear);
         moodClearRow.setupAction("Clear all", "", () -> {
+            if (favouritesOnly) setFavouritesOnly(false);
             mood.clearAll();
             renderMood();
         });
@@ -556,13 +543,13 @@ public class MainActivity extends Activity {
         OptionRow customise = findViewById(R.id.row_customise);
         customise.setupAction("Customise visual", "›", () -> showMenu(Menu.CUSTOMISE));
         speedRow = findViewById(R.id.row_animation_speed);
-        int selectedSpeed = Math.max(0, Math.min(ANIMATION_SPEEDS.length - 1, prefs.getInt(PREF_ANIMATION_SPEED, 3)));
-        speedRow.setup("Speed (test)", new String[]{"0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"},
-                selectedSpeed, false, index -> {
-                    ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[index]);
+        speedRow.setup("Speed (test)", new String[]{"0.25×", "0.5×", "1×"},
+                simulationSpeedIndex, false, index -> {
+                    simulationSpeedIndex = index;
                     prefs.edit().putInt(PREF_ANIMATION_SPEED, index).apply();
+                    applyFrameRateCap(prefs.getInt(PREF_FRAME_RATE_CAP, profile.defaultFrameRateCap()));
+                    ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[index]);
                 });
-        ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[selectedSpeed]);
         OptionRow diagnosticsToggle = findViewById(R.id.row_diagnostics_toggle);
         diagnosticsToggle.setupAction("Diagnostics", "›", () -> fade(diagnosticsPanel, diagnosticsPanel.getVisibility() != View.VISIBLE));
         OptionRow advanced = findViewById(R.id.row_advanced);
@@ -784,7 +771,7 @@ public class MainActivity extends Activity {
         });
         touchNavigation(R.id.menu_close, "Close menu", Menu.NONE);
         touchNavigation(R.id.advanced_back, "Back to menu", Menu.MAIN);
-        touchNavigation(R.id.track_back, "Back to menu", Menu.MAIN);
+        touchNavigation(R.id.track_back, "Back to Advanced", Menu.ADVANCED);
         touchNavigation(R.id.mood_back, "Back to menu", Menu.MAIN);
         touchNavigation(R.id.customise_back, "Back to menu", Menu.MAIN);
     }
@@ -830,18 +817,42 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** A single place for menu transitions and focus restoration. Panels share a visual style. */
+    /** Menu hierarchy: every back action and transition uses the same parent mapping. */
+    private Menu parentMenu(Menu page) {
+        switch (page) {
+            case NONE: case MAIN: return Menu.NONE;
+            case TRACK: return Menu.ADVANCED;
+            default: return Menu.MAIN;
+        }
+    }
+
+    /** Fades the root menu; slides and fades between pages in navigation direction. */
     private void showMenu(Menu target) {
         handler.removeCallbacks(hideMenu);
         if (target == menu) return;
         Menu previous = menu;
         menu = target;
-        handler.removeCallbacks(audioMeterRefresh);
+        boolean nested = previous != Menu.NONE && target != Menu.NONE;
+        boolean backwards = target == parentMenu(previous);
+        int direction = nested ? (backwards ? -1 : 1) : 0;
+        int width = getResources().getDimensionPixelSize(R.dimen.panel_width);
+
+        // A rapid Back/OK can interrupt a transition. Hide abandoned pages, and never
+        // let a departing page retain remote focus or intercept the next action.
+        for (Menu page : Menu.values()) {
+            if (page == Menu.NONE || page == previous || page == target) continue;
+            View other = panel(page);
+            other.animate().cancel();
+            other.setVisibility(View.GONE);
+            other.setTranslationX(0);
+            other.setAlpha(0);
+            ((android.view.ViewGroup) other).setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        }
         if (previous != Menu.NONE) {
             View old = panel(previous);
             ((android.view.ViewGroup) old).setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
             old.clearFocus();
-            fade(old, false);
+            animateMenuPage(old, false, -direction * width);
         }
         fade(diagnosticsPanel, false);
         if (target == Menu.NONE) {
@@ -853,32 +864,48 @@ public class MainActivity extends Activity {
         if (!pillHoldsTrack) fade(nowPlaying, false);
         if (target == Menu.MOOD) {
             reloadMood();
-            mood.revalidateCollection();
+            if (!favouritesOnly) mood.revalidateCollection();
             mood.skipsChanged(ProjectMJNI.getSkippedCount());
             renderMood();
         }
         View next = panel(target);
         ((android.view.ViewGroup) next).setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
-        fade(next, true);
+        animateMenuPage(next, true, direction * width);
         refreshStatus();
         View focus;
         switch (target) {
             case MAIN:
-                handler.post(audioMeterRefresh);
                 if (previous == Menu.ADVANCED) focus = findViewById(R.id.row_advanced);
                 else if (previous == Menu.MOOD) focus = findViewById(R.id.row_music_category);
-                else if (previous == Menu.TRACK) focus = findViewById(R.id.row_track_display);
                 else if (previous == Menu.CUSTOMISE) focus = findViewById(R.id.row_customise);
                 else focus = installRow.getVisibility() == View.VISIBLE ? installRow : findViewById(R.id.row_customise);
                 break;
-            case ADVANCED: focus = findViewById(R.id.row_resolution); break;
-            case MOOD: focus = moodCollectionRow.getVisibility() == View.VISIBLE ? moodCollectionRow
-                    : !facetRows.isEmpty() ? facetRows.get(0) : findViewById(R.id.row_mood_clear); break;
+            case ADVANCED: focus = findViewById(previous == Menu.TRACK ? R.id.row_track_display : R.id.row_resolution); break;
+            case MOOD: focus = favouriteModeRow; break;
             case CUSTOMISE: focus = speedRow; break;
             default: focus = trackInfoRow;
         }
         focus.requestFocus();
         handler.postDelayed(hideMenu, MENU_AUTO_HIDE_MS);
+    }
+
+    private void animateMenuPage(View view, boolean entering, int offset) {
+        view.animate().cancel();
+        if (entering) {
+            if (view.getVisibility() != View.VISIBLE) {
+                view.setAlpha(0f);
+                view.setTranslationX(offset);
+                view.setVisibility(View.VISIBLE);
+            }
+            view.animate().alpha(1f).translationX(0).setDuration(220).withLayer()
+                    .withEndAction(view::requestLayout).start();
+        } else if (view.getVisibility() == View.VISIBLE) {
+            view.animate().alpha(0f).translationX(offset).setDuration(220).withLayer()
+                    .withEndAction(() -> {
+                        view.setVisibility(View.GONE);
+                        view.setTranslationX(0);
+                    }).start();
+        }
     }
 
     private void positionTrackOverlay(boolean menuOpen) {
@@ -1042,6 +1069,7 @@ public class MainActivity extends Activity {
         for (PresetFacets.Group group : moodFacets.groups()) {
             FacetRow row = new FacetRow(this);
             row.bind(group.label, group.options, id -> {
+                if (favouritesOnly) setFavouritesOnly(false);
                 mood.toggle(id);
                 renderMood();
             });
@@ -1089,6 +1117,7 @@ public class MainActivity extends Activity {
         moodCollectionRow.setVisibility(visibility);
         moodCollectionRow.setTag(custom);
         moodCollectionRow.setup("Collection", new String[]{"Built-in", "Custom"}, custom ? 1 : 0, true, index -> {
+            if (favouritesOnly) setFavouritesOnly(false);
             mood.setCollection(index == 1 ? "custom" : "bundled");
             renderMood();
         });
@@ -1289,8 +1318,11 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Only presets in the main collection can be favourited", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (favourites.add(name)) afterFavouritesChanged();
-        // An already saved favourite remains saved; show the same confirmation.
+        boolean added = !favourites.contains(name);
+        favourites.toggle(name);
+        afterFavouritesChanged();
+        ((android.widget.ImageView) favouriteStar).setImageResource(
+                added ? R.drawable.ic_favourite_star : R.drawable.ic_unfavourite_star);
         handler.removeCallbacks(fadeFavouriteStar);
         favouriteStar.animate().cancel();
         favouriteStar.setAlpha(0f);
@@ -1418,13 +1450,6 @@ public class MainActivity extends Activity {
         }
         int percent = ProjectMJNI.getBlendScalePercent();
         return percent > 0 ? "blend at " + percent + "% (auto)" : "blend (auto)";
-    }
-
-    /** Short status next to the level bar in the main panel. */
-    private String audioStatus(float level) {
-        if (!hasAudioPermission()) return "No access";
-        if ((!BuildConfig.TOUCHSCREEN && audioVisualizer == null) || level <= 0f) return "No sound";
-        return level < 0.02f ? "Very quiet" : "Listening";
     }
 
     /** Audio input as seen by the engine: tells whether the TV actually delivers sound to us. */
@@ -1624,14 +1649,21 @@ public class MainActivity extends Activity {
                 return true;
             }
         }
+        if (key == KeyEvent.KEYCODE_BACK && (menu != Menu.NONE || menuBackDown)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (!menuBackDown && event.getRepeatCount() == 0 && menu != Menu.NONE) {
+                    menuBackDown = true;
+                    showMenu(parentMenu(menu));
+                }
+            } else if (event.getAction() == KeyEvent.ACTION_UP) {
+                menuBackDown = false;
+            }
+            return true;
+        }
         if (menu != Menu.NONE) {  // any interaction keeps the menu open
             handler.removeCallbacks(hideMenu);
             handler.postDelayed(hideMenu, MENU_AUTO_HIDE_MS);
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (key == KeyEvent.KEYCODE_BACK) {
-                    if (event.getRepeatCount() == 0) showMenu(menu == Menu.MAIN ? Menu.NONE : Menu.MAIN);
-                    return true;
-                }
                 if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
                     android.view.ViewGroup active = (android.view.ViewGroup) panel(menu);
                     View focused = active.findFocus();
@@ -1649,7 +1681,7 @@ public class MainActivity extends Activity {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (menu != Menu.NONE) {
             if (keyCode == KeyEvent.KEYCODE_BACK) {
-                showMenu(menu == Menu.MAIN ? Menu.NONE : Menu.MAIN);
+                showMenu(parentMenu(menu));
                 return true;
             }
             if (keyCode == KeyEvent.KEYCODE_MENU) {
@@ -1887,7 +1919,6 @@ public class MainActivity extends Activity {
         if (BuildConfig.TOUCHSCREEN) phoneAudio.resume();
         else audioHandler.postDelayed(audioWatch, FIRST_WATCH_MS);
         handler.post(uiRefresh);
-        if (menu == Menu.MAIN) handler.post(audioMeterRefresh);
         updater.onResume();
         officialCollection.onResume();
         // Checked on every resume: access may have been granted while the app was in the background.
@@ -1948,10 +1979,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         clearFavouriteShortcut();
+        menuBackDown = false;
         closeCustomPackUpload();
         trackWatcher.stop();
         handler.removeCallbacks(uiRefresh);
-        handler.removeCallbacks(audioMeterRefresh);
         resumed = false;
         if (BuildConfig.TOUCHSCREEN) phoneAudio.pause();
         updater.onPause();

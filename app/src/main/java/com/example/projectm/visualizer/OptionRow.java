@@ -33,7 +33,7 @@ public class OptionRow extends LinearLayout {
         setClickable(true);
         if (BuildConfig.TOUCHSCREEN) setMinimumHeight(dp(48));
         setBackgroundColor(android.graphics.Color.TRANSPARENT);
-        int h = dp(4), v = dp(6);
+        int h = dp(4), v = dp(10);
         setPadding(h, v, h, v);
 
         label = new TextView(context);
