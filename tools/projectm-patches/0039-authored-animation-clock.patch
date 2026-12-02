@@ -1,0 +1,66 @@
+From: ProjectM TV Favourites
+Subject: [PATCH] Scale the authored animation clock independently of playback timing
+
+Keep wall-clock frame rate, audio timing, transition scheduling and preset
+duration intact. Integrate elapsed time at the requested speed so changing
+the multiplier does not jump the preset clock.
+
+diff --git a/src/libprojectM/ProjectM.hpp b/src/libprojectM/ProjectM.hpp
+--- a/src/libprojectM/ProjectM.hpp
++++ b/src/libprojectM/ProjectM.hpp
+@@ -177,3 +177,5 @@
+     void SetBeatSensitivity(float sensitivity);
+ 
++    void SetAnimationSpeed(float speed) { m_animationSpeed = speed >= 0.25f && speed <= 2.0f ? speed : 1.0f; }
++
+     auto GetBeatSensitivity() const -> float;
+@@ -385,3 +387,7 @@
+     std::unique_ptr<TimeKeeper> m_timeKeeper;                                     //!< Keeps the different timers used to render and switch presets.
++    double m_animationLastRealTime{-1.0};
++    double m_animationTime{0.0};
++    float m_animationSpeed{1.0f};
++
+     std::unique_ptr<UserSprites::SpriteManager> m_spriteManager;                  //!< Manages all types of user sprites.
+ };
+diff --git a/src/libprojectM/ProjectM.cpp b/src/libprojectM/ProjectM.cpp
+--- a/src/libprojectM/ProjectM.cpp
++++ b/src/libprojectM/ProjectM.cpp
+@@ -682,4 +682,16 @@
+     ctx.lineAntialiasing = m_lineAntialiasing;
+ 
++    // Update only the authored preset clock, after real-time blend progress.
++    const double realTime = m_timeKeeper->GetRunningTime();
++    if (m_animationLastRealTime < 0.0 || realTime < m_animationLastRealTime)
++    {
++        m_animationTime = realTime;
++    }
++    else
++    {
++        m_animationTime += (realTime - m_animationLastRealTime) * m_animationSpeed;
++    }
++    m_animationLastRealTime = realTime;
++    ctx.time = static_cast<float>(m_animationTime);
+     return ctx;
+ }
+diff --git a/src/libprojectM/ProjectMCWrapper.cpp b/src/libprojectM/ProjectMCWrapper.cpp
+--- a/src/libprojectM/ProjectMCWrapper.cpp
++++ b/src/libprojectM/ProjectMCWrapper.cpp
+@@ -390,3 +390,8 @@
++void projectm_set_animation_speed(projectm_handle instance, float speed)
++{
++    handle_to_instance(instance)->SetAnimationSpeed(speed);
++}
++
+ void projectm_set_beat_sensitivity(projectm_handle instance, float sensitivity)
+ {
+     auto projectMInstance = handle_to_instance(instance);
+diff --git a/src/api/include/projectM-4/parameters.h b/src/api/include/projectM-4/parameters.h
+--- a/src/api/include/projectM-4/parameters.h
++++ b/src/api/include/projectM-4/parameters.h
+@@ -93,3 +93,6 @@
+ PROJECTM_EXPORT void projectm_set_beat_sensitivity(projectm_handle instance, float sensitivity);
+ 
++/** Scales preset equation time without changing the frame rate or preset duration. */
++PROJECTM_EXPORT void projectm_set_animation_speed(projectm_handle instance, float speed);
++
+ /**

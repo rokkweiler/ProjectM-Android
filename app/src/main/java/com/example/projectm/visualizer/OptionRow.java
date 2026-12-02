@@ -32,20 +32,23 @@ public class OptionRow extends LinearLayout {
         setFocusable(true);
         setClickable(true);
         if (BuildConfig.TOUCHSCREEN) setMinimumHeight(dp(48));
-        setBackgroundResource(R.drawable.bg_option_row);
-        int h = dp(12), v = dp(9);
+        setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        int h = dp(4), v = dp(6);
         setPadding(h, v, h, v);
 
         label = new TextView(context);
         label.setTextColor(getResources().getColor(R.color.text_secondary));
         label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        label.setSingleLine(true);
+        label.setMaxLines(2);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
         addView(label, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
         value = new TextView(context);
         value.setTextColor(getResources().getColor(R.color.text_primary));
         value.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         value.setSingleLine(true);
+        value.setMaxWidth(dp(104));
+        value.setEllipsize(android.text.TextUtils.TruncateAt.END);
         value.setGravity(Gravity.END);
         addView(value, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
@@ -83,6 +86,7 @@ public class OptionRow extends LinearLayout {
             if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) return step(-1, wrap);
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return step(+1, wrap);
         }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) return true;
         return super.onKeyDown(keyCode, event);
     }
 
@@ -118,7 +122,8 @@ public class OptionRow extends LinearLayout {
 
     private void render() {
         boolean focused = isFocused();
-        label.setTextColor(getResources().getColor(focused ? R.color.text_primary : R.color.text_secondary));
+        label.setTextColor(getResources().getColor(focused ? R.color.accent : R.color.text_primary));
+        label.setTypeface(null, focused ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         if (action != null) {
             value.setTextColor(getResources().getColor(focused ? R.color.accent : R.color.text_secondary));
             value.setText(actionValue);

@@ -100,7 +100,7 @@ public class MainActivity extends Activity {
     private static final int[] TRACK_SECONDS = {10, 20, 30, 60, 0};  // 0 = always
     private static final int MAX_TRANSITION = 10;
 
-    private enum Menu { NONE, MAIN, ADVANCED, TRACK, MOOD }
+    private enum Menu { NONE, MAIN, ADVANCED, TRACK, MOOD, CUSTOMISE }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final NumberFormat numberFormat = NumberFormat.getIntegerInstance(Locale.getDefault());
@@ -138,6 +138,10 @@ public class MainActivity extends Activity {
     private volatile boolean resumed;  // also read on audioThread
 
     private View mainMenu;
+    private View customiseMenu;
+    private OptionRow speedRow;
+    private static final String PREF_ANIMATION_SPEED = "animation_speed_index";
+    private static final float[] ANIMATION_SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f};
     private View advancedMenu;
     private View trackMenu;
     private View moodMenu;
@@ -445,6 +449,7 @@ public class MainActivity extends Activity {
 
     private void initMenus() {
         mainMenu = findViewById(R.id.overlay_menu);
+        customiseMenu = findViewById(R.id.customise_menu);
         advancedMenu = findViewById(R.id.advanced_menu);
         trackMenu = findViewById(R.id.track_menu);
         moodMenu = findViewById(R.id.mood_menu);
@@ -486,9 +491,9 @@ public class MainActivity extends Activity {
         versionInfo.setText(getString(R.string.engine_version_info,
                 appVersion(), ProjectMJNI.getVersion()));
 
-        findViewById(R.id.prev_preset_button).setOnClickListener(v -> ProjectMJNI.previousPreset(true));
-        findViewById(R.id.random_preset_button).setOnClickListener(v -> ProjectMJNI.randomPreset(true));
-        findViewById(R.id.next_preset_button).setOnClickListener(v -> ProjectMJNI.nextPreset(true));
+        ((OptionRow) findViewById(R.id.prev_preset_button)).setupAction("Previous preset", "‹", () -> ProjectMJNI.previousPreset(true));
+        ((OptionRow) findViewById(R.id.random_preset_button)).setupAction("Random preset", "›", () -> ProjectMJNI.randomPreset(true));
+        ((OptionRow) findViewById(R.id.next_preset_button)).setupAction("Next preset", "›", () -> ProjectMJNI.nextPreset(true));
 
         favouriteRow = findViewById(R.id.row_favourite);
         favouriteRow.setupAction("Favourite", "☆ Add", this::toggleFavourite);
@@ -548,6 +553,18 @@ public class MainActivity extends Activity {
         OptionRow trackDisplay = findViewById(R.id.row_track_display);
         trackDisplay.setupAction("Track display", "›", () -> showMenu(Menu.TRACK));
 
+        OptionRow customise = findViewById(R.id.row_customise);
+        customise.setupAction("Customise visual", "›", () -> showMenu(Menu.CUSTOMISE));
+        speedRow = findViewById(R.id.row_animation_speed);
+        int selectedSpeed = Math.max(0, Math.min(ANIMATION_SPEEDS.length - 1, prefs.getInt(PREF_ANIMATION_SPEED, 3)));
+        speedRow.setup("Speed (test)", new String[]{"0.25×", "0.5×", "0.75×", "1×", "1.25×", "1.5×", "2×"},
+                selectedSpeed, false, index -> {
+                    ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[index]);
+                    prefs.edit().putInt(PREF_ANIMATION_SPEED, index).apply();
+                });
+        ProjectMJNI.setAnimationSpeed(ANIMATION_SPEEDS[selectedSpeed]);
+        OptionRow diagnosticsToggle = findViewById(R.id.row_diagnostics_toggle);
+        diagnosticsToggle.setupAction("Diagnostics", "›", () -> fade(diagnosticsPanel, diagnosticsPanel.getVisibility() != View.VISIBLE));
         OptionRow advanced = findViewById(R.id.row_advanced);
         advanced.setupAction("Advanced", "›", () -> showMenu(Menu.ADVANCED));
 
@@ -702,6 +719,7 @@ public class MainActivity extends Activity {
         advancedMenu.setVisibility(View.GONE);
         trackMenu.setVisibility(View.GONE);
         moodMenu.setVisibility(View.GONE);
+        customiseMenu.setVisibility(View.GONE);
         diagnosticsPanel.setVisibility(View.GONE);
     }
 
@@ -709,20 +727,10 @@ public class MainActivity extends Activity {
     private void initTouchControls() {
         View root = findViewById(R.id.root_view);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
-            // The visualizer can fill the window; menus stay clear of transient phone system bars.
-            int end = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
-                    ? insets.getStableInsetLeft() : insets.getStableInsetRight();
-            for (View panel : new View[]{mainMenu, advancedMenu, trackMenu, moodMenu}) {
-                android.view.ViewGroup.MarginLayoutParams params =
-                        (android.view.ViewGroup.MarginLayoutParams) panel.getLayoutParams();
-                int top = dp(12) + insets.getStableInsetTop();
-                int bottom = dp(12) + insets.getStableInsetBottom();
-                if (params.getMarginEnd() != dp(12) + end || params.topMargin != top || params.bottomMargin != bottom) {
-                    params.setMarginEnd(dp(12) + end);
-                    params.topMargin = top;
-                    params.bottomMargin = bottom;
-                    panel.setLayoutParams(params);
-                }
+            // Keep content clear of system bars while the gradient itself reaches the screen edge.
+            for (View panel : new View[]{mainMenu, advancedMenu, trackMenu, moodMenu, customiseMenu}) {
+                panel.setPadding(insets.getStableInsetLeft(), insets.getStableInsetTop(),
+                        0, insets.getStableInsetBottom());
             }
             return insets;
         });
@@ -778,6 +786,7 @@ public class MainActivity extends Activity {
         touchNavigation(R.id.advanced_back, "Back to menu", Menu.MAIN);
         touchNavigation(R.id.track_back, "Back to menu", Menu.MAIN);
         touchNavigation(R.id.mood_back, "Back to menu", Menu.MAIN);
+        touchNavigation(R.id.customise_back, "Back to menu", Menu.MAIN);
     }
 
     private void touchNavigation(int id, String text, Menu target) {
@@ -816,77 +825,70 @@ public class MainActivity extends Activity {
             case ADVANCED: return advancedMenu;
             case TRACK: return trackMenu;
             case MOOD: return moodMenu;
+            case CUSTOMISE: return customiseMenu;
             default: return null;
         }
     }
 
-    /**
-     * Shows one panel (or none). The advanced and track display panels slide in over the main panel.
-     * The track stays on screen: the corner and the pill keep clear of the panels.
-     */
+    /** A single place for menu transitions and focus restoration. Panels share a visual style. */
     private void showMenu(Menu target) {
         handler.removeCallbacks(hideMenu);
         if (target == menu) return;
         Menu previous = menu;
         menu = target;
-
+        handler.removeCallbacks(audioMeterRefresh);
+        if (previous != Menu.NONE) {
+            View old = panel(previous);
+            ((android.view.ViewGroup) old).setDescendantFocusability(android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+            old.clearFocus();
+            fade(old, false);
+        }
+        fade(diagnosticsPanel, false);
         if (target == Menu.NONE) {
-            slide(panel(previous), false);
-            if (previous == Menu.ADVANCED) fade(diagnosticsPanel, false);
+            visualizerView.requestFocus();
+            positionTrackOverlay(false);
             return;
         }
-        if (!pillHoldsTrack) fade(nowPlaying, false);  // a notice goes, the track stays
-        refreshStatus();
-        handler.removeCallbacks(audioMeterRefresh);
-        if (target == Menu.MAIN) handler.post(audioMeterRefresh);
-        if (target == Menu.MAIN) {
-            if (previous != Menu.NONE) {
-                slide(panel(previous), false);
-                if (previous == Menu.ADVANCED) fade(diagnosticsPanel, false);
-                fade(mainMenu, true);
-                findViewById(previous == Menu.ADVANCED ? R.id.row_advanced
-                        : previous == Menu.MOOD ? R.id.row_music_category : R.id.row_track_display).requestFocus();
-            } else {
-                slide(mainMenu, true);
-                (installRow.getVisibility() == View.VISIBLE ? installRow
-                        : findViewById(R.id.random_preset_button)).requestFocus();
-            }
-        } else {
-            if (target == Menu.MOOD) {
-                reloadMood();  // picks up an official collection installed meanwhile
-                mood.revalidateCollection();
-                mood.skipsChanged(ProjectMJNI.getSkippedCount());  // baseline for the polling check
-                renderMood();
-            }
-            fade(mainMenu, false);
-            slide(panel(target), true);
-            if (target == Menu.ADVANCED) {
-                if (!BuildConfig.TOUCHSCREEN) fade(diagnosticsPanel, true);
-                findViewById(R.id.row_resolution).requestFocus();
-            } else if (target == Menu.MOOD) {
-                (moodCollectionRow.getVisibility() == View.VISIBLE ? moodCollectionRow
-                        : !facetRows.isEmpty() ? facetRows.get(0) : findViewById(R.id.row_mood_clear)).requestFocus();
-            } else {
-                trackInfoRow.requestFocus();
-            }
+        positionTrackOverlay(true);
+        if (!pillHoldsTrack) fade(nowPlaying, false);
+        if (target == Menu.MOOD) {
+            reloadMood();
+            mood.revalidateCollection();
+            mood.skipsChanged(ProjectMJNI.getSkippedCount());
+            renderMood();
         }
+        View next = panel(target);
+        ((android.view.ViewGroup) next).setDescendantFocusability(android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        fade(next, true);
+        refreshStatus();
+        View focus;
+        switch (target) {
+            case MAIN:
+                handler.post(audioMeterRefresh);
+                if (previous == Menu.ADVANCED) focus = findViewById(R.id.row_advanced);
+                else if (previous == Menu.MOOD) focus = findViewById(R.id.row_music_category);
+                else if (previous == Menu.TRACK) focus = findViewById(R.id.row_track_display);
+                else if (previous == Menu.CUSTOMISE) focus = findViewById(R.id.row_customise);
+                else focus = installRow.getVisibility() == View.VISIBLE ? installRow : findViewById(R.id.row_customise);
+                break;
+            case ADVANCED: focus = findViewById(R.id.row_resolution); break;
+            case MOOD: focus = moodCollectionRow.getVisibility() == View.VISIBLE ? moodCollectionRow
+                    : !facetRows.isEmpty() ? facetRows.get(0) : findViewById(R.id.row_mood_clear); break;
+            case CUSTOMISE: focus = speedRow; break;
+            default: focus = trackInfoRow;
+        }
+        focus.requestFocus();
         handler.postDelayed(hideMenu, MENU_AUTO_HIDE_MS);
     }
 
-    private void slide(View view, boolean in) {
-        float offset = dp(24);
-        view.animate().cancel();
-        if (in) {
-            view.setTranslationX(offset);
-            view.setVisibility(View.VISIBLE);
-            // The window's transparent region, where the visualizer surface shows through, is only
-            // recomputed at a layout. Laid out while still offset, the panel would leave the strip it
-            // slides into see-through on some TVs (e.g. a MediaTek Google TV) until the next layout.
-            view.animate().translationX(0).alpha(1f).setDuration(FADE_MS).withLayer()
-                    .withEndAction(view::requestLayout).start();
-        } else if (view.getVisibility() == View.VISIBLE) {
-            view.animate().translationX(offset).alpha(0f).setDuration(FADE_MS).withLayer()
-                    .withEndAction(() -> view.setVisibility(View.GONE)).start();
+    private void positionTrackOverlay(boolean menuOpen) {
+        for (View view : new View[]{findViewById(R.id.track_corner), nowPlaying}) {
+            android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) view.getLayoutParams();
+            lp.gravity = (view == nowPlaying ? Gravity.BOTTOM : Gravity.TOP) | (menuOpen ? Gravity.RIGHT : Gravity.LEFT);
+            int margin = getResources().getDimensionPixelSize(R.dimen.safe_horizontal);
+            lp.setMarginStart(menuOpen ? 0 : margin);
+            lp.setMarginEnd(menuOpen ? margin : 0);
+            view.setLayoutParams(lp);
         }
     }
 
@@ -1394,7 +1396,7 @@ public class MainActivity extends Activity {
             refreshMoodCollectionRow();  // a custom pack may have finished indexing meanwhile
             // New skips (blank detection, failed loads) change the pool, counts and dimming.
             if (mood.skipsChanged(skipped)) renderMood();
-        } else {
+        } else if (menu == Menu.ADVANCED) {
             skippedRow.setActionValue(skipped > 0 ? numberFormat.format(skipped) + "  ·  Reset" : "None");
             lastExitRow.setActionValue(lastExitSummary());  // keeps its age current
             setText(diagnostics, String.format(Locale.US,
@@ -1625,6 +1627,20 @@ public class MainActivity extends Activity {
         if (menu != Menu.NONE) {  // any interaction keeps the menu open
             handler.removeCallbacks(hideMenu);
             handler.postDelayed(hideMenu, MENU_AUTO_HIDE_MS);
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (key == KeyEvent.KEYCODE_BACK) {
+                    if (event.getRepeatCount() == 0) showMenu(menu == Menu.MAIN ? Menu.NONE : Menu.MAIN);
+                    return true;
+                }
+                if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    android.view.ViewGroup active = (android.view.ViewGroup) panel(menu);
+                    View focused = active.findFocus();
+                    View next = android.view.FocusFinder.getInstance().findNextFocus(active, focused,
+                            key == KeyEvent.KEYCODE_DPAD_UP ? View.FOCUS_UP : View.FOCUS_DOWN);
+                    if (next != null) next.requestFocus();
+                    return true;
+                }
+            }
         }
         return super.dispatchKeyEvent(event);
     }

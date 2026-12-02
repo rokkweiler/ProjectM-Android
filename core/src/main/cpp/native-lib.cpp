@@ -1467,6 +1467,7 @@ struct Inputs {
     std::atomic<bool> blendReset{true};  // start Auto's blend scaling over at blendLevelStart
 
     std::atomic<int> nativeTrails{0}; // Standard by default; automatic resolution gates activation above 1330p
+    std::atomic<float> animationSpeed{1.0f};
     std::atomic<int> presetDuration{30};
     std::atomic<int> softCutDuration{7};
     std::atomic<bool> autoChange{true};
@@ -2518,6 +2519,7 @@ JNIEXPORT void JNICALL JNI_FN(onDrawFrame)(JNIEnv*, jclass) {
                          g_inputs.command.load() == kNone && !g_inputs.categoryDirty.load();
     projectm_opengl_set_direct_output(g_engine.pm, direct);
 
+    projectm_set_animation_speed(g_engine.pm, g_inputs.animationSpeed.load());
     FeedAudio();
     ApplyRenderScale(now < g_engine.scaledUntil ? g_engine.transitionScale : 1.f);
     RenderPresetFrame();
@@ -2699,6 +2701,10 @@ JNIEXPORT jstring JNICALL JNI_FN(getNativeTrailsStatus)(JNIEnv* env, jclass) {
         }
     }
     return env->NewStringUTF(status.c_str());
+}
+
+JNIEXPORT void JNICALL JNI_FN(setAnimationSpeed)(JNIEnv*, jclass, jfloat speed) {
+    g_inputs.animationSpeed = (speed >= 0.25f && speed <= 2.0f) ? speed : 1.0f;
 }
 
 JNIEXPORT void JNICALL JNI_FN(setPresetDuration)(JNIEnv*, jclass, jint seconds) {
