@@ -144,7 +144,8 @@ public class MainActivity extends Activity {
     private static final int DEFAULT_SPEED = 2;
     private static final int HUE_STEPS = 24;
     private SharedPreferences presetCustomisations;
-    private OptionRow hueRow;
+    private OptionRow hueRow, highlightsRow;
+    private static final String[] HIGHLIGHT_LABELS = {"100%", "90%", "80%", "70%", "60%", "50%", "40%", "30%", "20%"};
     private static final String[] HUE_LABELS = new String[HUE_STEPS];
     static {
         for (int i = 0; i < HUE_STEPS; i++) HUE_LABELS[i] = i == 0 ? "Original" : (i * 15) + "°";
@@ -309,7 +310,8 @@ public class MainActivity extends Activity {
             if (entry.getValue() instanceof Integer) {
                 int packed = (Integer) entry.getValue();
                 ProjectMJNI.setPresetCustomisation(entry.getKey().getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                        ANIMATION_SPEEDS[PresetCustomisation.speed(packed)], PresetCustomisation.hue(packed) * 15f);
+                        ANIMATION_SPEEDS[PresetCustomisation.speed(packed)], PresetCustomisation.hue(packed) * 15f,
+                        PresetCustomisation.highlightCeiling(packed));
             }
         }
         visualizerView.start(renderer);
@@ -561,20 +563,30 @@ public class MainActivity extends Activity {
                 DEFAULT_SPEED, false, index -> {
                     String name = ProjectMJNI.getCurrentPresetName();
                     if (name != null && !name.isEmpty()) {
-                        saveCustomisation(name, index, PresetCustomisation.hue(customisation(name)));
+                        int packed = customisation(name);
+                        saveCustomisation(name, index, PresetCustomisation.hue(packed), PresetCustomisation.highlights(packed));
                     }
                 });
         hueRow = findViewById(R.id.row_palette_hue);
         hueRow.setup("Palette hue", HUE_LABELS, 0, true, index -> {
             String name = ProjectMJNI.getCurrentPresetName();
             if (name != null && !name.isEmpty()) {
-                saveCustomisation(name, PresetCustomisation.speed(customisation(name)), index);
+                int packed = customisation(name);
+                saveCustomisation(name, PresetCustomisation.speed(packed), index, PresetCustomisation.highlights(packed));
+            }
+        });
+        highlightsRow = findViewById(R.id.row_highlights);
+        highlightsRow.setup("Highlights", HIGHLIGHT_LABELS, 0, false, index -> {
+            String name = ProjectMJNI.getCurrentPresetName();
+            if (name != null && !name.isEmpty()) {
+                int packed = customisation(name);
+                saveCustomisation(name, PresetCustomisation.speed(packed), PresetCustomisation.hue(packed), index);
             }
         });
         OptionRow resetVisual = findViewById(R.id.row_reset_visual);
         resetVisual.setupAction("Reset visual", "›", () -> {
             String name = ProjectMJNI.getCurrentPresetName();
-            if (name != null && !name.isEmpty()) saveCustomisation(name, DEFAULT_SPEED, 0);
+            if (name != null && !name.isEmpty()) saveCustomisation(name, DEFAULT_SPEED, 0, 0);
         });
         OptionRow statsToggle = findViewById(R.id.row_show_menu_stats);
         statsToggle.setup("Show menu stats", new String[]{"Off", "On"},
@@ -1438,27 +1450,29 @@ public class MainActivity extends Activity {
                 : presetCustomisations.getInt(name, PresetCustomisation.DEFAULT);
     }
 
-    private void saveCustomisation(String name, int speed, int hue) {
-        int packed = PresetCustomisation.pack(speed, hue);
+    private void saveCustomisation(String name, int speed, int hue, int highlights) {
+        int packed = PresetCustomisation.pack(speed, hue, highlights);
         if (packed == PresetCustomisation.DEFAULT) presetCustomisations.edit().remove(name).apply();
         else presetCustomisations.edit().putInt(name, packed).apply();
         ProjectMJNI.setPresetCustomisation(name.getBytes(java.nio.charset.StandardCharsets.UTF_8),
-                ANIMATION_SPEEDS[PresetCustomisation.speed(packed)], PresetCustomisation.hue(packed) * 15f);
+                ANIMATION_SPEEDS[PresetCustomisation.speed(packed)], PresetCustomisation.hue(packed) * 15f,
+                        PresetCustomisation.highlightCeiling(packed));
         if (name.equals(ProjectMJNI.getCurrentPresetName())) refreshCustomisationRows(name);
     }
 
     private void refreshCustomisationRows(String name) {
-        if (speedRow == null || hueRow == null) return;
+        if (speedRow == null || hueRow == null || highlightsRow == null) return;
         int packed = customisation(name);
         speedRow.setSelectedIndex(PresetCustomisation.speed(packed));
         hueRow.setSelectedIndex(PresetCustomisation.hue(packed));
+        highlightsRow.setSelectedIndex(PresetCustomisation.highlights(packed));
     }
 
     private void changeHue(int direction) {
         String name = ProjectMJNI.getCurrentPresetName();
         if (name == null || name.isEmpty()) return;
         int packed = customisation(name);
-        saveCustomisation(name, PresetCustomisation.speed(packed), PresetCustomisation.hue(packed) + direction);
+        saveCustomisation(name, PresetCustomisation.speed(packed), PresetCustomisation.hue(packed) + direction, PresetCustomisation.highlights(packed));
     }
 
     private void refreshStatus() {

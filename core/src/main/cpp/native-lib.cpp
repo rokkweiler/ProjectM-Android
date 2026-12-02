@@ -1467,7 +1467,7 @@ struct Inputs {
     std::atomic<bool> blendReset{true};  // start Auto's blend scaling over at blendLevelStart
 
     std::atomic<int> nativeTrails{0}; // Standard by default; automatic resolution gates activation above 1330p
-    struct Customisation { float speed{1.f}; float hue{0.f}; };
+    struct Customisation { float speed{1.f}; float hue{0.f}; float highlights{1.f}; };
     std::mutex customisationMutex;
     std::unordered_map<std::string, Customisation> customisations;
     std::atomic<int> presetDuration{30};
@@ -1582,6 +1582,7 @@ struct Engine {
     int renderHeight = 0;
     std::string huePreset;
     float hueDegrees = 0.f;
+    float highlightCeiling = 1.f;
     double hueUpdatedAt = 0;
     GLuint scaledFbo = 0;
     GLuint scaledTexture = 0;
@@ -1870,7 +1871,8 @@ void RenderPresetFrame() {
     int height = g_engine.renderHeight;
     bool scaled = width != g_engine.width || height != g_engine.height;
     const bool tinted = std::abs(std::remainder(g_engine.hueDegrees, 360.f)) > 0.01f;
-    bool offscreen = scaled || tinted;
+    const bool adjusted = tinted || g_engine.highlightCeiling < 0.9999f;
+    bool offscreen = scaled || adjusted;
     if (offscreen && !EnsureScaledTarget(width, height)) {
         ApplyRenderScale(1.f);
         if (g_engine.renderWidth != g_engine.width || g_engine.renderHeight != g_engine.height) {
@@ -1887,9 +1889,10 @@ void RenderPresetFrame() {
     projectm_opengl_render_frame_fbo(g_engine.pm, g_engine.scaledFbo);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, g_engine.scaledFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
-    if (tinted) {
+    if (adjusted) {
         projectm_opengl_copy_texture_with_hue(g_engine.pm, g_engine.scaledTexture,
-                                            g_engine.width, g_engine.height, g_engine.hueDegrees / 360.f);
+                                            g_engine.width, g_engine.height, g_engine.hueDegrees / 360.f,
+                                            g_engine.highlightCeiling);
     } else if (projectm_opengl_needs_framebuffer_copy_workaround()) {
         projectm_opengl_copy_texture_to_framebuffer(g_engine.pm, g_engine.scaledTexture,
                                                    g_engine.width, g_engine.height);
@@ -2356,6 +2359,7 @@ void DestroyEngineLocked(bool contextAlive) {
     g_engine.current.clear();  // the next instance resumes from g_published.currentPreset
     g_engine.huePreset.clear();
     g_engine.hueDegrees = 0.f;
+    g_engine.highlightCeiling = 1.f;
     g_engine.hueUpdatedAt = 0;
     g_engine.switchRequested = false;
     g_engine.lastFrameDirect = false;
@@ -2543,9 +2547,12 @@ JNIEXPORT void JNICALL JNI_FN(onDrawFrame)(JNIEnv*, jclass) {
     if (g_engine.huePreset != g_engine.current) {
         g_engine.huePreset = g_engine.current;
         g_engine.hueDegrees = custom.hue; // Restore the saved palette on the first rendered frame.
+        g_engine.highlightCeiling = custom.highlights;
     } else {
         const float delta = std::remainder(custom.hue - g_engine.hueDegrees, 360.f);
         const float dt = static_cast<float>(std::clamp(now - g_engine.hueUpdatedAt, 0.0, 0.05));
+        const float highlightStep = 2.f * dt;
+        g_engine.highlightCeiling += std::clamp(custom.highlights - g_engine.highlightCeiling, -highlightStep, highlightStep);
         const float step = 180.f * dt;
         g_engine.hueDegrees = std::remainder(g_engine.hueDegrees + std::clamp(delta, -step, step), 360.f);
     }
@@ -2738,7 +2745,7 @@ JNIEXPORT void JNICALL JNI_FN(clearPresetCustomisations)(JNIEnv*, jclass) {
     g_inputs.customisations.clear();
 }
 
-JNIEXPORT void JNICALL JNI_FN(setPresetCustomisation)(JNIEnv* env, jclass, jbyteArray name, jfloat speed, jfloat hue) {
+JNIEXPORT void JNICALL JNI_FN(setPresetCustomisation)(JNIEnv* env, jclass, jbyteArray name, jfloat speed, jfloat hue, jfloat highlights) {
     if (!name) return;
     const jsize size = env->GetArrayLength(name);
     if (size <= 0) return;
@@ -2748,8 +2755,9 @@ JNIEXPORT void JNICALL JNI_FN(setPresetCustomisation)(JNIEnv* env, jclass, jbyte
     Inputs::Customisation value;
     value.speed = speed >= 0.25f && speed <= 2.0f ? speed : 1.0f;
     value.hue = std::isfinite(hue) ? std::remainder(hue, 360.f) : 0.f;
+    value.highlights = std::isfinite(highlights) ? std::clamp(highlights, 0.2f, 1.f) : 1.f;
     std::lock_guard<std::mutex> lock(g_inputs.customisationMutex);
-    if (value.speed == 1.f && value.hue == 0.f) g_inputs.customisations.erase(key);
+    if (value.speed == 1.f && value.hue == 0.f && value.highlights == 1.f) g_inputs.customisations.erase(key);
     else g_inputs.customisations[key] = value;
 }
 

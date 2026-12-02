@@ -1,5 +1,5 @@
 From: ProjectM TV Favourites
-Subject: [PATCH] Apply optional hue rotation during final framebuffer copy
+Subject: [PATCH] Apply optional hue and highlight compression during final framebuffer copy
 
 Hue is display-only; the authored feedback texture is never tinted.
 Existing copy calls retain exact original colours at zero hue.
@@ -7,14 +7,15 @@ Existing copy calls retain exact original colours at zero hue.
 diff --git a/src/libprojectM/Renderer/FramebufferCopy.hpp b/src/libprojectM/Renderer/FramebufferCopy.hpp
 --- a/src/libprojectM/Renderer/FramebufferCopy.hpp
 +++ b/src/libprojectM/Renderer/FramebufferCopy.hpp
-@@ -72,5 +72,18 @@
+@@ -72,5 +72,26 @@
  uniform sampler2D source;
 +uniform float hueOffset;
++uniform float highlightCeiling;
  layout(location = 0) out vec4 color;
 -void main() { color = textureLod(source, uv, 0.0); }
 +void main() {
 +    color = textureLod(source, uv, 0.0);
-+    if (abs(hueOffset) < 0.00001) return;
++    if (abs(hueOffset) >= 0.00001) {
 +    vec3 c = color.rgb;
 +    vec4 K = vec4(0.0, -1.0/3.0, 2.0/3.0, -1.0);
 +    vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
@@ -24,19 +25,27 @@ diff --git a/src/libprojectM/Renderer/FramebufferCopy.hpp b/src/libprojectM/Rend
 +    float s = d/(q.x+1e-10);
 +    vec3 wheel = clamp(abs(fract(h + hueOffset + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0-3.0)-1.0, 0.0, 1.0);
 +    color.rgb = q.x * mix(vec3(1.0), wheel, s);
++    }
++    // Smooth monotonic shoulder: black stays zero, white maps to the selected ceiling.
++    // Scale RGB together to preserve channel ratios and avoid per-channel clipping.
++    if (highlightCeiling < 0.9999) {
++        float peak = max(color.r, max(color.g, color.b));
++        color.rgb /= 1.0 + (1.0 / highlightCeiling - 1.0) * peak;
++    }
 +}
  )");
          glGetIntegerv(GL_MAX_DRAW_BUFFERS, &m_maximumDrawBuffers);
 @@ -91,4 +104,4 @@
 -    void Draw(GLuint texture, int width, int height, GLenum filter)
-+    void Draw(GLuint texture, int width, int height, GLenum filter, float hue = 0.f)
++    void Draw(GLuint texture, int width, int height, GLenum filter, float hue = 0.f, float highlights = 1.f)
      {
          if (!texture || width <= 0 || height <= 0) return;
          State state;
-@@ -106,4 +119,5 @@
+@@ -106,4 +119,6 @@
          m_shader.Bind();
          m_shader.SetUniformInt("source", 0);
 +        m_shader.SetUniformFloat("hueOffset", hue);
++        m_shader.SetUniformFloat("highlightCeiling", highlights);
          if (m_sampler.FilterMode() != static_cast<GLint>(filter)) m_sampler.FilterMode(filter);
          m_sampler.Bind(0);
 diff --git a/src/libprojectM/Renderer/Framebuffer.hpp b/src/libprojectM/Renderer/Framebuffer.hpp
@@ -44,7 +53,7 @@ diff --git a/src/libprojectM/Renderer/Framebuffer.hpp b/src/libprojectM/Renderer
 +++ b/src/libprojectM/Renderer/Framebuffer.hpp
 @@ -102,4 +102,4 @@
 -    void CopyTextureToBoundFramebuffer(GLuint texture, int width, int height, GLenum filter);
-+    void CopyTextureToBoundFramebuffer(GLuint texture, int width, int height, GLenum filter, float hue = 0.f);
++    void CopyTextureToBoundFramebuffer(GLuint texture, int width, int height, GLenum filter, float hue = 0.f, float highlights = 1.f);
  
      /**
       * Returns the width in pixels of the framebuffer.
@@ -53,11 +62,11 @@ diff --git a/src/libprojectM/Renderer/Framebuffer.cpp b/src/libprojectM/Renderer
 +++ b/src/libprojectM/Renderer/Framebuffer.cpp
 @@ -145,6 +145,6 @@
 -void Framebuffer::CopyTextureToBoundFramebuffer(GLuint texture, int width, int height, GLenum filter)
-+void Framebuffer::CopyTextureToBoundFramebuffer(GLuint texture, int width, int height, GLenum filter, float hue)
++void Framebuffer::CopyTextureToBoundFramebuffer(GLuint texture, int width, int height, GLenum filter, float hue, float highlights)
  {
      if (!m_colorCopier) m_colorCopier = std::make_unique<FramebufferCopy>();
 -    m_colorCopier->Draw(texture, width, height, filter);
-+    m_colorCopier->Draw(texture, width, height, filter, hue);
++    m_colorCopier->Draw(texture, width, height, filter, hue, highlights);
  }
  
 diff --git a/src/libprojectM/Renderer/CopyTexture.hpp b/src/libprojectM/Renderer/CopyTexture.hpp
@@ -65,10 +74,10 @@ diff --git a/src/libprojectM/Renderer/CopyTexture.hpp b/src/libprojectM/Renderer
 +++ b/src/libprojectM/Renderer/CopyTexture.hpp
 @@ -21,5 +21,5 @@
 -    void DrawFramebufferCopy(GLuint texture, int width, int height, GLenum filter)
-+    void DrawFramebufferCopy(GLuint texture, int width, int height, GLenum filter, float hue = 0.f)
++    void DrawFramebufferCopy(GLuint texture, int width, int height, GLenum filter, float hue = 0.f, float highlights = 1.f)
      {
 -        m_framebuffer.CopyTextureToBoundFramebuffer(texture, width, height, filter);
-+        m_framebuffer.CopyTextureToBoundFramebuffer(texture, width, height, filter, hue);
++        m_framebuffer.CopyTextureToBoundFramebuffer(texture, width, height, filter, hue, highlights);
      }
  
 diff --git a/src/libprojectM/ProjectM.hpp b/src/libprojectM/ProjectM.hpp
@@ -77,7 +86,7 @@ diff --git a/src/libprojectM/ProjectM.hpp b/src/libprojectM/ProjectM.hpp
 @@ -346,4 +346,4 @@
      /** Copies a colour texture into the current draw framebuffer without glBlitFramebuffer. */
 -    void CopyTextureToFramebuffer(uint32_t texture, int width, int height);
-+    void CopyTextureToFramebuffer(uint32_t texture, int width, int height, float hue = 0.f);
++    void CopyTextureToFramebuffer(uint32_t texture, int width, int height, float hue = 0.f, float highlights = 1.f);
  
  
 diff --git a/src/libprojectM/ProjectM.cpp b/src/libprojectM/ProjectM.cpp
@@ -85,10 +94,10 @@ diff --git a/src/libprojectM/ProjectM.cpp b/src/libprojectM/ProjectM.cpp
 +++ b/src/libprojectM/ProjectM.cpp
 @@ -460,5 +460,5 @@
 -void ProjectM::CopyTextureToFramebuffer(uint32_t texture, int width, int height)
-+void ProjectM::CopyTextureToFramebuffer(uint32_t texture, int width, int height, float hue)
++void ProjectM::CopyTextureToFramebuffer(uint32_t texture, int width, int height, float hue, float highlights)
  {
 -    m_textureCopier->DrawFramebufferCopy(texture, width, height, GL_LINEAR);
-+    m_textureCopier->DrawFramebufferCopy(texture, width, height, GL_LINEAR, hue);
++    m_textureCopier->DrawFramebufferCopy(texture, width, height, GL_LINEAR, hue, highlights);
  }
  
 diff --git a/src/libprojectM/ProjectMCWrapper.cpp b/src/libprojectM/ProjectMCWrapper.cpp
@@ -100,9 +109,9 @@ diff --git a/src/libprojectM/ProjectMCWrapper.cpp b/src/libprojectM/ProjectMCWra
      handle_to_instance(instance)->CopyTextureToFramebuffer(texture, width, height);
  }
  
-+void projectm_opengl_copy_texture_with_hue(projectm_handle instance, uint32_t texture, int width, int height, float hue)
++void projectm_opengl_copy_texture_with_hue(projectm_handle instance, uint32_t texture, int width, int height, float hue, float highlights)
 +{
-+    handle_to_instance(instance)->CopyTextureToFramebuffer(texture, width, height, hue);
++    handle_to_instance(instance)->CopyTextureToFramebuffer(texture, width, height, hue, highlights);
 +}
 +
  void projectm_opengl_forget_framebuffer_guard()
@@ -114,6 +123,6 @@ diff --git a/src/api/include/projectM-4/render_opengl.h b/src/api/include/projec
                                                                 int width, int height);
  
 +PROJECTM_EXPORT void projectm_opengl_copy_texture_with_hue(projectm_handle instance, uint32_t texture,
-+                                                         int width, int height, float hue);
++                                                         int width, int height, float hue, float highlights);
 +
  
